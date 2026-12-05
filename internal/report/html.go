@@ -1,0 +1,291 @@
+package report
+
+import (
+	_ "embed"
+	"fmt"
+	"html"
+	"strings"
+)
+
+// The page is written by hand rather than with html/template: templates
+// call methods through reflection, which makes the Go linker keep every
+// exported method of every reachable type and grows the Wasm binary from
+// ~13 MB to ~60 MB because of the TypeScript AST.
+
+//go:embed style.css
+var styleCSS string
+
+type writer struct{ strings.Builder }
+
+func (w *writer) raw(s ...string) {
+	for _, x := range s {
+		w.WriteString(x)
+	}
+}
+
+// text writes escaped text.
+func (w *writer) text(s string) { w.WriteString(html.EscapeString(s)) }
+
+// attr writes escaped text for an attribute value.
+func (w *writer) attr(s string) string { return html.EscapeString(s) }
+
+func statusLabel(s string) string {
+	switch s {
+	case pass:
+		return "passed"
+	case fail:
+		return "failed"
+	case ignored:
+		return "ignored"
+	}
+	return ""
+}
+
+func (w *writer) badge(status string) {
+	if status == "" {
+		return
+	}
+	w.raw(`<span class="badge `, status, `">`, statusLabel(status), `</span>`)
+}
+
+func writePage(p pageView) string {
+	w := &writer{}
+	w.raw("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
+		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")
+	w.text(p.Meta.Title)
+	w.raw("</title>\n<style>\n", styleCSS, "</style>\n</head>\n<body>\n<div class=\"layout\">\n")
+
+	// Navigation.
+	w.raw("<nav>\n<h1>")
+	w.text(p.Meta.Title)
+	w.raw("</h1>\n<div class=\"gen\">")
+	w.text(p.Meta.GeneratedAt)
+	w.raw("</div>\n<ul>\n")
+	for _, f := range p.Files {
+		w.raw(`<li class="file"><a href="#`, w.attr(f.Anchor), `">`)
+		w.text(f.Path)
+		w.raw("</a></li>\n")
+		for _, s := range f.Symbols {
+			w.raw(`<li class="sym"><span class="dot `, s.Status, `" title="`, statusLabel(s.Status), `"></span><a href="#`, w.attr(s.Anchor), `">`)
+			w.text(s.Name)
+			w.raw("</a></li>\n")
+		}
+	}
+	w.raw("</ul>\n</nav>\n<main>\n")
+
+	// Summary.
+	w.raw("<div class=\"summary\">\n")
+	switch p.Status {
+	case fail:
+		w.raw(`<span class="verdict fail">✕ Failed</span>`)
+	case pass:
+		w.raw(`<span class="verdict pass">✓ Passed</span>`)
+	default:
+		w.raw(`<span class="verdict">No examples ran</span>`)
+	}
+	w.raw(fmt.Sprintf(`<span class="badge pass">%d passed</span><span class="badge fail">%d failed</span>`, p.Summary.Passed, p.Summary.Failed))
+	if p.Summary.Ignored > 0 {
+		w.raw(fmt.Sprintf(`<span class="badge ignored">%d ignored</span>`, p.Summary.Ignored))
+	}
+	if p.Summary.CasesPassed+p.Summary.CasesFailed > 0 {
+		w.raw(fmt.Sprintf(`<span class="badge kind">test cases: %d passed, %d failed</span>`, p.Summary.CasesPassed, p.Summary.CasesFailed))
+	}
+	w.raw(`<div class="meta">`)
+	w.text(fmt.Sprintf("%d file(s)", len(p.Files)))
+	if p.Meta.Runtime != "" {
+		w.text(" · " + p.Meta.Runtime)
+	}
+	if p.Meta.Root != "" {
+		w.text(" · " + p.Meta.Root)
+	}
+	w.raw("</div>\n</div>\n")
+
+	for _, f := range p.Files {
+		w.file(f)
+	}
+	w.raw("</main>\n</div>\n</body>\n</html>\n")
+	return w.String()
+}
+
+func (w *writer) file(f fileView) {
+	w.raw(`<section class="file" id="`, w.attr(f.Anchor), `">`, "\n<h2>")
+	w.text(f.Path)
+	w.raw(" ")
+	w.badge(f.Status)
+	w.raw("</h2>\n")
+	if f.Error != "" {
+		w.raw(`<div class="error-box">`)
+		w.text(f.Error)
+		w.raw("</div>\n")
+	}
+	if f.Doc != nil {
+		w.raw(`<div class="doc">`)
+		w.doc(*f.Doc)
+		w.raw("</div>\n")
+	}
+	if len(f.Symbols) == 0 && f.Doc == nil && f.Error == "" {
+		w.raw(`<p class="empty">No documented declarations.</p>`)
+	}
+	for _, s := range f.Symbols {
+		w.raw(`<article class="symbol `, s.Status, `" id="`, w.attr(s.Anchor), `">`, "\n<h3>")
+		w.raw(`<span class="name">`)
+		w.text(s.Name)
+		w.raw(`</span> <span class="badge kind">`)
+		if !s.Exported {
+			w.raw("internal ")
+		}
+		w.text(s.Kind)
+		w.raw("</span> ")
+		w.badge(s.Status)
+		w.raw(fmt.Sprintf(`<span class="line">line %d</span></h3>`, s.Line), "\n")
+		w.raw(`<pre class="signature"><code>`)
+		w.text(s.Signature)
+		w.raw("</code></pre>\n<div class=\"doc\">")
+		w.doc(s.Doc)
+		w.raw("</div>\n</article>\n")
+	}
+	w.raw("</section>\n")
+}
+
+func (w *writer) doc(d docView) {
+	w.blocks(d.Description)
+	if len(d.Params) > 0 {
+		w.raw("<h4>Parameters</h4>\n<dl class=\"params\">\n")
+		for _, t := range d.Params {
+			name, desc := splitParam(t.Head)
+			w.raw("<dt>")
+			w.text(name)
+			w.raw("</dt><dd>")
+			w.raw(inlineMarkdown(desc))
+			w.blocks(t.Blocks)
+			w.raw("</dd>\n")
+		}
+		w.raw("</dl>\n")
+	}
+	for _, t := range d.Returns {
+		w.tag(t)
+	}
+	if len(d.Examples) > 0 {
+		w.raw("<h4>Examples</h4>\n")
+		for _, t := range d.Examples {
+			if t.Head != "" {
+				w.raw(`<div class="example-title">`)
+				w.raw(inlineMarkdown(t.Head))
+				w.raw("</div>\n")
+			}
+			w.blocks(t.Blocks)
+		}
+	}
+	for _, t := range d.Other {
+		w.tag(t)
+	}
+}
+
+func (w *writer) tag(t tagView) {
+	w.raw("<h4>")
+	w.text(t.Name)
+	w.raw("</h4>\n<div>")
+	if t.Head != "" {
+		w.raw(markdown(t.Head))
+	}
+	w.blocks(t.Blocks)
+	w.raw("</div>\n")
+}
+
+func (w *writer) blocks(bs []blockView) {
+	for _, b := range bs {
+		w.block(b)
+	}
+}
+
+func (w *writer) block(b blockView) {
+	if !b.IsCode {
+		w.raw(b.HTML)
+		return
+	}
+	info := b.Info
+	if info == "" {
+		info = "code"
+	}
+	w.raw(`<div class="code `, b.Status, `">`, "\n", `<div class="head"><span class="lang">`)
+	w.text(info)
+	w.raw("</span> ")
+	w.badge(b.Status)
+	w.raw(fmt.Sprintf(`<span class="time">line %d`, b.Line))
+	if b.DurationMs > 0 {
+		w.raw(fmt.Sprintf(" · %.0f ms", b.DurationMs))
+	}
+	w.raw("</span></div>\n")
+
+	if b.IsTest && len(b.Cases) > 0 {
+		w.raw("<table class=\"cases\">\n<thead><tr><th></th><th>call</th><th>expected</th><th>actual</th></tr></thead>\n<tbody>\n")
+		for _, c := range b.Cases {
+			mark := "✕"
+			if c.Status == pass {
+				mark = "✓"
+			}
+			w.raw(`<tr class="`, c.Status, `"><td class="status"><span class="badge `, c.Status, `">`, mark, "</span></td><td>")
+			w.text(c.Call)
+			w.raw("</td><td>")
+			w.text(c.Expected)
+			w.raw("</td><td>")
+			w.text(c.Actual)
+			if c.Error != "" {
+				w.raw(`<div class="err">`)
+				w.text(c.Error)
+				w.raw("</div>")
+			}
+			w.raw("</td></tr>\n")
+		}
+		w.raw("</tbody>\n</table>\n")
+	} else {
+		w.raw("<pre><code>")
+		w.text(b.Code)
+		w.raw("</code></pre>\n")
+	}
+	for _, e := range b.CaseErrors {
+		w.raw(`<div class="case-errors">`)
+		w.text(fmt.Sprintf("line %d: %s: %s", b.Line+e.Line, e.Message, e.Source))
+		w.raw("</div>\n")
+	}
+	if b.Error != "" {
+		w.raw(`<div class="case-errors">`)
+		w.text(b.Error)
+		w.raw("</div>\n")
+	}
+	w.output("stdout", b.Stdout)
+	w.output("stderr", b.Stderr)
+	w.raw("</div>\n")
+}
+
+func (w *writer) output(label, s string) {
+	if s == "" {
+		return
+	}
+	w.raw(`<div class="out `, label, `"><div class="label">`, label, "</div><pre>")
+	w.text(s)
+	w.raw("</pre></div>\n")
+}
+
+// splitParam splits "name - description" (or "{type} name description").
+func splitParam(head string) (string, string) {
+	head = strings.TrimSpace(head)
+	if strings.HasPrefix(head, "{") {
+		if i := strings.IndexByte(head, '}'); i >= 0 {
+			head = strings.TrimSpace(head[i+1:])
+		}
+	}
+	name, desc, _ := strings.Cut(head, " ")
+	desc = strings.TrimSpace(desc)
+	desc = strings.TrimSpace(strings.TrimPrefix(desc, "-"))
+	return name, desc
+}
+
+// inlineMarkdown renders s as markdown without the surrounding <p>.
+func inlineMarkdown(s string) string {
+	h := strings.TrimSpace(markdown(s))
+	if strings.HasPrefix(h, "<p>") && strings.HasSuffix(h, "</p>") && strings.Count(h, "<p>") == 1 {
+		return h[3 : len(h)-4]
+	}
+	return h
+}

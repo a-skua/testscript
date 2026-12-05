@@ -1,0 +1,44 @@
+package report
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/a-skua/testscript/internal/plan"
+)
+
+const src = "/**\n * Adds `a` and `b`.\n *\n * ```test\n * (1, 2): 3\n * (2, 2): 5\n * ```\n *\n * ```ts\n * console.log(add(1, 1));\n * ```\n * @param a - the <left> one\n */\nexport function add(a: number, b: number) { return a + b; }\n"
+
+func TestRender(t *testing.T) {
+	p := plan.Build([]plan.Input{{Path: "/w/math.ts", Text: src}})
+	results := []Result{
+		{ID: "job1", Code: 1, Stdout: "hello\n" + plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"},{"line":1,"pass":false,"actual":"4"}]` + "\n"},
+		{ID: "job2", Code: 0, Stdout: "2\n"},
+	}
+	out, err := Render(p, results, Meta{Title: "t", Root: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Summary{Passed: 1, Failed: 1, CasesPassed: 1, CasesFailed: 1}
+	if out.Summary != want {
+		t.Errorf("summary = %+v, want %+v", out.Summary, want)
+	}
+	if len(out.Failures) != 1 || out.Failures[0].File != "math.ts" || out.Failures[0].Line != 5 ||
+		out.Failures[0].Message != "add(2, 2): expected 5, got 4" {
+		t.Errorf("failures = %+v", out.Failures)
+	}
+	for _, s := range []string{
+		"<code>a</code>",              // markdown rendered
+		"the &lt;left&gt; one",        // tag text escaped
+		"<pre>hello\n</pre>",          // stdout kept, marker removed
+		"<pre>2\n</pre>",              // snippet stdout
+		`<span class="verdict fail">`, // overall verdict
+	} {
+		if !strings.Contains(out.HTML, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+	if strings.Contains(out.HTML, "testscript:result") {
+		t.Error("HTML contains the result marker")
+	}
+}

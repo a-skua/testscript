@@ -1,0 +1,37 @@
+{
+  "name": "@a-skua/testscript",
+  "version": "0.1.0",
+  "license": "MIT",
+  "exports": {
+    ".": "./mod.ts",
+    "./cli": "./cli.ts"
+  },
+  "tasks": {
+    "build": "GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o lib/testscript.wasm ./cmd/testscript-wasm && gzip -9 -n -f -c lib/testscript.wasm > lib/testscript.wasm.gz",
+    "test": "deno run -A cli.ts example",
+    "check": "go vet ./... && go test ./... && deno check mod.ts cli.ts && deno test -A"
+  },
+  "lint": {
+    "exclude": [
+      "lib/"
+    ]
+  },
+  "fmt": {
+    "exclude": [
+      "lib/",
+      "test.html",
+      "docs/"
+    ]
+  },
+  "publish": {
+    "include": [
+      "mod.ts",
+      "cli.ts",
+      "src/",
+      "lib/wasm_exec.js",
+      "lib/testscript.wasm.gz",
+      "README.md",
+      "LICENSE"
+    ]
+  }
+}
