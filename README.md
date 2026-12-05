@@ -1,8 +1,10 @@
 # testscript
 
 JSDoc に書いたコードブロックをテストとして実行し、**ドキュメントとテスト結果を 1
-枚の HTML (`test.html`) にまとめて出力する**ツールです。 （構想は
-[docs/DRAFT.md](docs/DRAFT.md)）
+枚の HTML (`test.html`) にまとめて出力する**ツールです。
+
+- 構想: [docs/DRAFT.md](docs/DRAFT.md)
+- 現状と動作確認の手順: [docs/STATUS.md](docs/STATUS.md)
 
 ```sh
 deno task test          # example/ を対象に実行し test.html を生成
@@ -130,7 +132,8 @@ deno task test    # example/ のレポート (test.html) を生成
 - 1 コードブロック = 1 `deno run`
   プロセスなので、例が多いと起動コストがかかります。
 - Windows のパスは未検証です。
-- Go モジュールとしての利用（`go install` など）は想定していません（`tsshim` を `replace` で参照しているため）。配布は JSR のみです。
+- Go モジュールとしての利用（`go install` など）は想定していません（`tsshim` を
+  `replace` で参照しているため）。配布は JSR のみです。
 
 ## License
 
