@@ -130,6 +130,7 @@ deno task test    # example/ のレポート (test.html) を生成
 - 1 コードブロック = 1 `deno run`
   プロセスなので、例が多いと起動コストがかかります。
 - Windows のパスは未検証です。
+- Go モジュールとしての利用（`go install` など）は想定していません（`tsshim` を `replace` で参照しているため）。配布は JSR のみです。
 
 ## License
 
