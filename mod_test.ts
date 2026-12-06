@@ -52,6 +52,8 @@ Deno.test("parseArgs", () => {
   const args = parseArgs(["src", "-o", "out.html", "-q", "--", "--allow-read"]);
   assertEquals(args.paths, ["src"]);
   assertEquals(args.output, "out.html");
+  assertEquals(parseArgs(["-f", "json"]).format, "json");
+  assertEquals(parseArgs([]).output, undefined);
   assertEquals(args.quiet, true);
   assertEquals(args.runtimeFlags, ["--allow-read"]);
   const node = parseArgs(["-r", "node", "--no-check", "--tsc", "x/tsc"]);
@@ -73,7 +75,7 @@ for (const runtime of runtimes) {
     assertEquals(report.failures, []);
     assertEquals(report.summary.failed, 0);
     assertGreaterOrEqual(report.summary.passed, 10, "too few examples ran");
-    assertStringIncludes(report.html, "example/math.ts");
+    assertStringIncludes(report.content, "example/math.ts");
   });
 
   Deno.test(`example/failing.ts fails as documented (${runtime})`, async () => {
@@ -189,6 +191,54 @@ for (const runtime of runtimes) {
     },
   });
 }
+
+Deno.test("the JSON report has the results of every file", async () => {
+  const dir = await Deno.makeTempDir();
+  try {
+    const root = new URL(".", import.meta.url).pathname;
+    const report = await testscript({
+      paths: ["example/math.ts", "example/failing.ts"],
+      cwd: root,
+      output: `${dir}/out.json`,
+    });
+    assertEquals(report.format, "json");
+    const json = JSON.parse(await Deno.readTextFile(`${dir}/out.json`));
+    assertEquals(json, JSON.parse(report.content));
+    assertEquals(json.version, 1);
+    assertEquals(json.status, "fail");
+    assertEquals(json.summary, report.summary);
+    assertEquals(
+      json.files.map((
+        f: { path: string; status: string },
+      ) => [f.path, f.status]),
+      [["example/math.ts", "pass"], ["example/failing.ts", "fail"]],
+    );
+    const double = json.files[1].blocks[0];
+    assertEquals([double.symbol, double.lang, double.line, double.status], [
+      "double",
+      "test",
+      17,
+      "fail",
+    ]);
+    assertEquals(double.cases[1], {
+      line: 18,
+      call: "double(3)",
+      expected: "6",
+      actual: "7",
+      status: "fail",
+    });
+    // An explicit format wins over the extension.
+    const html = await testscript({
+      paths: ["example/math.ts"],
+      cwd: root,
+      output: "",
+      format: "html",
+    });
+    assertStringIncludes(html.content, "<!DOCTYPE html>");
+  } finally {
+    await Deno.remove(dir, { recursive: true });
+  }
+});
 
 Deno.test({
   name: "the CLI runs under Node.js",

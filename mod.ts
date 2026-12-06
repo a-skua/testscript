@@ -1,6 +1,7 @@
 /**
  * testscript runs the code blocks in your JSDoc comments as tests and writes
- * the documentation, together with every result, to a single HTML file.
+ * the documentation, together with every result, to a single HTML file
+ * (or the results alone to a JSON file).
  *
  * Three kinds of code blocks run:
  *
@@ -32,20 +33,30 @@ import {
 } from "./src/run.ts";
 import {
   type Failure,
+  type Format,
   type Job,
   type JobResult,
   loadCore,
   type Summary,
 } from "./src/wasm.ts";
 
-export type { Failure, Runtime, Summary };
+export type { Failure, Format, Runtime, Summary };
 
 /** Options of {@link testscript}. */
 export interface Options {
   /** Files or directories to document. Defaults to the current directory. */
   paths?: string[];
-  /** Where to write the report. Defaults to `test.html`. Empty: no file. */
+  /**
+   * Where to write the report. Defaults to `test.html`, or `test.json` when
+   * `format` is `json`. Empty: no file.
+   */
   output?: string;
+  /**
+   * The report's format: `html` (the documentation with the results) or
+   * `json` (the results only). Defaults to `json` when `output` ends with
+   * `.json`, otherwise `html`.
+   */
+  format?: Format;
   /** The working directory. Defaults to the current directory. */
   cwd?: string;
   /**
@@ -79,8 +90,10 @@ export interface Options {
 export interface Report {
   summary: Summary;
   failures: Failure[];
-  /** The report as HTML. */
-  html: string;
+  /** The report's format. */
+  format: Format;
+  /** The report, as HTML or JSON. */
+  content: string;
   /** The absolute path the report was written to, if any. */
   outputPath?: string;
   /** The documented files. */
@@ -132,7 +145,9 @@ function basename(p: string): string {
  */
 export async function testscript(options: Options = {}): Promise<Report> {
   const cwd = resolvePath("/", options.cwd ?? process.cwd());
-  const output = options.output ?? "test.html";
+  const format = options.format ??
+    (options.output?.toLowerCase().endsWith(".json") ? "json" : "html");
+  const output = options.output ?? `test.${format}`;
   const files: string[] = [];
   for (const p of options.paths?.length ? options.paths : ["."]) {
     await collect(resolvePath(cwd, p), files, true);
@@ -168,12 +183,13 @@ export async function testscript(options: Options = {}): Promise<Report> {
     root: cwd,
     generatedAt: new Date().toISOString(),
     runtime: runner.description,
-  });
-  if (outputPath) await writeFile(outputPath, out.html);
+  }, format);
+  if (outputPath) await writeFile(outputPath, out.content);
   return {
     summary: out.summary,
     failures: out.failures ?? [],
-    html: out.html,
+    format,
+    content: out.content,
     outputPath,
     files,
   };

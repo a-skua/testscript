@@ -64,7 +64,9 @@ export function add(a: number, b: number): number {
 ```
 testscript [options] [paths...] [-- flags for each "deno run" / "node"]
 
-  -o, --output <file>   出力先 (default: test.html)
+  -o, --output <file>   出力先 (default: test.html / test.json)
+  -f, --format <name>   html (ドキュメント + 結果) | json (結果だけ)
+                        (default: 出力先が .json なら json、それ以外は html)
   -r, --runtime <name>  例を実行するランタイム: deno | node
                         (default: testscript 自身を動かしているランタイム)
       --no-check        TypeScript の例を型チェックしない
@@ -76,6 +78,8 @@ testscript [options] [paths...] [-- flags for each "deno run" / "node"]
   -q, --quiet           失敗とサマリだけ表示
 ```
 
+- パスはファイルでもディレクトリでも、いくつでも渡せます。すべてのファイルが 1
+  つのレポートにまとまります: `testscript src lib/util.ts`
 - パス省略時はカレントディレクトリ以下の `.ts/.tsx/.mts/.js/.jsx/.mjs`
   を対象にします（`node_modules`、`.`
   で始まるもの、`*.d.ts`、`*_test.*`/`*.test.*` は除外）。
@@ -85,6 +89,72 @@ testscript [options] [paths...] [-- flags for each "deno run" / "node"]
 
 ライブラリとしても使えます: `import { testscript } from "./mod.ts"`（`mod.ts` の
 JSDoc 参照）。
+
+### JSON 出力
+
+`-o test.json`（または `-f json`）で、ドキュメントを含まない結果だけの JSON
+を出力します。CI や他のツール、AI に結果を渡す用途向けです。HTML
+と同じ集計から作るので、判定と件数は HTML と一致します。
+
+```jsonc
+{
+  "version": 1, // 形が非互換に変わるときだけ上がる
+  "meta": {
+    "title": "…",
+    "root": "/abs/path",
+    "generatedAt": "…",
+    "runtime": "Deno 2.8.2 · TypeScript 6.0.3"
+  },
+  "status": "fail", // pass | fail | ""（実行対象なし）
+  "summary": {
+    "passed": 10,
+    "failed": 7,
+    "ignored": 1,
+    "casesPassed": 22,
+    "casesFailed": 5
+  },
+  "files": [{
+    "path": "example/failing.ts", // root からの相対パス
+    "status": "fail",
+    "blocks": [{ // 実行対象のコードブロックだけ（ts/js/test。ignore 付きは status: "ignored"）
+      "symbol": "double", // モジュールの JSDoc なら "(module)"
+      "line": 17, // ブロックの最初の行（1 始まり）
+      "lang": "test",
+      "info": "test",
+      "code": "(1): 2\n(3): 6\n(4): 8",
+      "status": "fail",
+      "durationMs": 230.5,
+      "stdout": "…",
+      "stderr": "…",
+      "error": "…", // あるときだけ
+      "cases": [
+        {
+          "line": 18,
+          "call": "double(3)",
+          "expected": "6",
+          "actual": "7",
+          "status": "fail"
+        }
+      ],
+      "caseErrors": [
+        {
+          "line": 36,
+          "source": "(\"7\" 42",
+          "message": "unbalanced parentheses"
+        }
+      ]
+    }]
+  }],
+  "failures": [
+    {
+      "file": "example/failing.ts",
+      "line": 17,
+      "symbol": "double",
+      "message": "double(3): expected 6, got 7"
+    }
+  ]
+}
+```
 
 ## Node.js で使う
 

@@ -6,7 +6,7 @@
 // returning JSON strings:
 //
 //	plan(inputsJSON)                      -> planJSON
-//	render(planJSON, resultsJSON, metaJSON) -> outputJSON
+//	render(planJSON, resultsJSON, metaJSON, optionsJSON) -> outputJSON
 //
 // The host (Deno or Node.js) does all I/O: it reads the files, runs the
 // jobs of the plan and writes the report.
@@ -37,6 +37,7 @@ func main() {
 			var p plan.Plan
 			var results []report.Result
 			var meta report.Meta
+			var opts report.Options
 			if err := json.Unmarshal([]byte(args[0].String()), &p); err != nil {
 				return nil, fmt.Errorf("render: plan: %w", err)
 			}
@@ -46,7 +47,12 @@ func main() {
 			if err := json.Unmarshal([]byte(args[2].String()), &meta); err != nil {
 				return nil, fmt.Errorf("render: meta: %w", err)
 			}
-			return report.Render(&p, results, meta)
+			if len(args) > 3 {
+				if err := json.Unmarshal([]byte(args[3].String()), &opts); err != nil {
+					return nil, fmt.Errorf("render: options: %w", err)
+				}
+			}
+			return report.Render(&p, results, meta, opts)
 		})
 	}))
 	js.Global().Set("__testscript", api)

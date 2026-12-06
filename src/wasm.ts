@@ -72,9 +72,13 @@ export interface Failure {
   message: string;
 }
 
+/** Formats of the report. */
+export type Format = "html" | "json";
+
 /** What rendering returns. */
 export interface RenderOutput {
-  html: string;
+  /** The report in the requested format. */
+  content: string;
   summary: Summary;
   failures: Failure[] | null;
 }
@@ -84,12 +88,17 @@ export interface Core {
   /** Parses the inputs and returns the plan as JSON plus the parsed plan. */
   plan(inputs: Input[]): { json: string; plan: Plan };
   /** Renders the report for a plan (as returned by `plan`) and its results. */
-  render(planJSON: string, results: JobResult[], meta: Meta): RenderOutput;
+  render(
+    planJSON: string,
+    results: JobResult[],
+    meta: Meta,
+    format: Format,
+  ): RenderOutput;
 }
 
 interface RawCore {
   plan(inputs: string): string;
-  render(plan: string, results: string, meta: string): string;
+  render(plan: string, results: string, meta: string, options: string): string;
 }
 
 /** The `Go` class that lib/wasm_exec.js installs on globalThis. */
@@ -144,9 +153,14 @@ export function loadCore(): Promise<Core> {
         }
         return { json: JSON.stringify(out.ok), plan: out.ok as Plan };
       },
-      render(planJSON, results, meta) {
+      render(planJSON, results, meta, format) {
         return unwrap<RenderOutput>(
-          raw.render(planJSON, JSON.stringify(results), JSON.stringify(meta)),
+          raw.render(
+            planJSON,
+            JSON.stringify(results),
+            JSON.stringify(meta),
+            JSON.stringify({ format }),
+          ),
         );
       },
     };

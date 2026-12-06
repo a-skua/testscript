@@ -1,10 +1,11 @@
 // Package report renders a plan and the results of its jobs as a single
-// self-contained HTML document: the API documentation with every example's
-// outcome and output inline.
+// self-contained HTML document (the API documentation with every example's
+// outcome and output inline) or as JSON (the outcomes only).
 package report
 
 import (
 	"bytes"
+	"fmt"
 	"html"
 	"path"
 	"strings"
@@ -53,9 +54,22 @@ type Failure struct {
 	Message string `json:"message"`
 }
 
+// Formats of the report.
+const (
+	FormatHTML = "html"
+	FormatJSON = "json"
+)
+
+// Options selects what Render produces.
+type Options struct {
+	// Format is FormatHTML (the default) or FormatJSON.
+	Format string `json:"format"`
+}
+
 // Output is what Render returns.
 type Output struct {
-	HTML     string    `json:"html"`
+	// Content is the report in the requested format.
+	Content  string    `json:"content"`
 	Summary  Summary   `json:"summary"`
 	Failures []Failure `json:"failures"`
 }
@@ -80,6 +94,7 @@ type caseView struct {
 type blockView struct {
 	HTML       string // rendered markdown
 	IsCode     bool
+	Lang       string
 	Info       string
 	Code       string
 	Line       int
@@ -156,7 +171,7 @@ type renderer struct {
 }
 
 // Render renders the report.
-func Render(p *plan.Plan, results []Result, meta Meta) (*Output, error) {
+func Render(p *plan.Plan, results []Result, meta Meta, opts Options) (*Output, error) {
 	r := &renderer{results: map[string]Result{}, root: meta.Root, fails: []Failure{}}
 	for _, res := range results {
 		r.results[res.ID] = res
@@ -172,7 +187,20 @@ func Render(p *plan.Plan, results []Result, meta Meta) (*Output, error) {
 	case r.summary.Passed > 0:
 		page.Status = pass
 	}
-	return &Output{HTML: writePage(page), Summary: r.summary, Failures: r.fails}, nil
+	out := &Output{Summary: r.summary, Failures: r.fails}
+	switch opts.Format {
+	case "", FormatHTML:
+		out.Content = writePage(page)
+	case FormatJSON:
+		s, err := writeJSON(page, r.fails)
+		if err != nil {
+			return nil, err
+		}
+		out.Content = s
+	default:
+		return nil, fmt.Errorf("unknown format %q", opts.Format)
+	}
+	return out, nil
 }
 
 func (r *renderer) rel(p string) string {
@@ -265,6 +293,7 @@ func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
 	}
 	bv := blockView{
 		IsCode:     true,
+		Lang:       b.Lang,
 		Info:       b.Info,
 		Code:       b.Text,
 		Line:       b.SourceLine,

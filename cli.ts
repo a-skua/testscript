@@ -12,7 +12,13 @@
 import { realpathSync } from "node:fs";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
-import { relative, resolvePath, type Runtime, testscript } from "./mod.ts";
+import {
+  type Format,
+  relative,
+  resolvePath,
+  type Runtime,
+  testscript,
+} from "./mod.ts";
 
 const USAGE =
   `testscript - run the code blocks of your JSDoc and write the docs with the results
@@ -23,7 +29,9 @@ Usage:
 Paths are files or directories (default: the current directory).
 
 Options:
-  -o, --output <file>   report to write (default: test.html)
+  -o, --output <file>   report to write (default: test.html or test.json)
+  -f, --format <name>   html (docs with results) or json (results only)
+                        (default: json if the output ends with .json)
   -r, --runtime <name>  deno or node (default: the runtime running testscript)
       --no-check        do not type check TypeScript examples
       --tsc <path>      tsc to type check with under node
@@ -34,13 +42,16 @@ Options:
   -q, --quiet           print only failures and the summary
   -h, --help            show this help
 
-Example:
+Examples:
+  testscript src lib/util.ts       # one report for every file given
+  testscript -o test.json src      # the results as JSON
   testscript src -- --allow-read   # examples may read files (deno)
 `;
 
 interface Args {
   paths: string[];
-  output: string;
+  output?: string;
+  format?: Format;
   jobs?: number;
   timeoutMs?: number;
   title?: string;
@@ -56,7 +67,6 @@ interface Args {
 export function parseArgs(argv: string[]): Args {
   const args: Args = {
     paths: [],
-    output: "test.html",
     quiet: false,
     check: true,
     runtimeFlags: [],
@@ -88,6 +98,15 @@ export function parseArgs(argv: string[]): Args {
       case "--jobs":
         args.jobs = number();
         break;
+      case "-f":
+      case "--format": {
+        const v = value();
+        if (v !== "html" && v !== "json") {
+          throw new Error(`${a} must be html or json`);
+        }
+        args.format = v;
+        break;
+      }
       case "-r":
       case "--runtime": {
         const v = value();
@@ -137,6 +156,7 @@ function run(args: Args) {
   return testscript({
     paths: args.paths,
     output: args.output,
+    format: args.format,
     runtime: args.runtime,
     runtimeFlags: args.runtimeFlags,
     check: args.check,

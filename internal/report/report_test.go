@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -15,7 +16,7 @@ func TestRender(t *testing.T) {
 		{ID: "job1", Code: 1, Stdout: "hello\n" + plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"},{"line":1,"pass":false,"actual":"4"}]` + "\n"},
 		{ID: "job2", Code: 0, Stdout: "2\n"},
 	}
-	out, err := Render(p, results, Meta{Title: "t", Root: "/w"})
+	out, err := Render(p, results, Meta{Title: "t", Root: "/w"}, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +35,11 @@ func TestRender(t *testing.T) {
 		"<pre>2\n</pre>",              // snippet stdout
 		`<span class="verdict fail">`, // overall verdict
 	} {
-		if !strings.Contains(out.HTML, s) {
+		if !strings.Contains(out.Content, s) {
 			t.Errorf("HTML lacks %q", s)
 		}
 	}
-	if strings.Contains(out.HTML, "testscript:result") {
+	if strings.Contains(out.Content, "testscript:result") {
 		t.Error("HTML contains the result marker")
 	}
 }
@@ -55,5 +56,44 @@ func TestFirstLine(t *testing.T) {
 		if got := firstLine(tt.stderr, "exited with code %d", 3); got != tt.want {
 			t.Errorf("%s: firstLine() = %q, want %q", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestRenderJSON(t *testing.T) {
+	p := plan.Build([]plan.Input{{Path: "/w/math.ts", Text: src}})
+	results := []Result{
+		{ID: "job1", Code: 1, Stdout: "hello\n" + plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"},{"line":1,"pass":false,"actual":"4"}]` + "\n"},
+		{ID: "job2", Code: 0, Stdout: "2\n", DurationMs: 12},
+	}
+	out, err := Render(p, results, Meta{Title: "t", Root: "/w"}, Options{Format: FormatJSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got jsonReport
+	if err := json.Unmarshal([]byte(out.Content), &got); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, out.Content)
+	}
+	if got.Version != JSONVersion || got.Status != fail || got.Summary != out.Summary || len(got.Failures) != 1 {
+		t.Errorf("header = %+v", got)
+	}
+	if len(got.Files) != 1 || got.Files[0].Path != "math.ts" || len(got.Files[0].Blocks) != 2 {
+		t.Fatalf("files = %+v", got.Files)
+	}
+	test, ts := got.Files[0].Blocks[0], got.Files[0].Blocks[1]
+	if test.Symbol != "add" || test.Lang != "test" || test.Line != 5 || test.Status != fail || test.Stdout != "hello\n" {
+		t.Errorf("test block = %+v", test)
+	}
+	wantCases := []jsonCase{
+		{Line: 5, Call: "add(1, 2)", Expected: "3", Actual: "3", Status: pass},
+		{Line: 6, Call: "add(2, 2)", Expected: "5", Actual: "4", Status: fail},
+	}
+	if len(test.Cases) != 2 || test.Cases[0] != wantCases[0] || test.Cases[1] != wantCases[1] {
+		t.Errorf("cases = %+v", test.Cases)
+	}
+	if ts.Lang != "ts" || ts.Line != 10 || ts.Status != pass || ts.Stdout != "2\n" || ts.DurationMs != 12 {
+		t.Errorf("ts block = %+v", ts)
+	}
+	if _, err := Render(p, results, Meta{}, Options{Format: "xml"}); err == nil {
+		t.Error("unknown format: no error")
 	}
 }
