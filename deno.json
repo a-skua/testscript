@@ -7,7 +7,7 @@
     "./cli": "./cli.ts"
   },
   "tasks": {
-    "build": "GOOS=js GOARCH=wasm go build -trimpath -ldflags='-s -w' -o lib/testscript.wasm ./cmd/testscript-wasm && gzip -9 -n -f -c lib/testscript.wasm > lib/testscript.wasm.gz",
+    "build": "GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false -ldflags='-s -w' -o lib/testscript.wasm ./cmd/testscript-wasm && gzip -9 -n -f -c lib/testscript.wasm > lib/testscript.wasm.gz && deno run -A scripts/embed.ts lib/testscript.wasm.gz lib/testscript_wasm.ts",
     "test": "deno run -A cli.ts example",
     "test:node": "node --disable-warning=ExperimentalWarning cli.ts example",
     "check": "go vet ./... && go test ./... && deno check mod.ts cli.ts && deno test -A"
@@ -30,7 +30,7 @@
       "cli.ts",
       "src/",
       "lib/wasm_exec.js",
-      "lib/testscript.wasm.gz",
+      "lib/testscript_wasm.ts",
       "README.md",
       "LICENSE"
     ]

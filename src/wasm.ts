@@ -3,9 +3,9 @@
  * @module
  */
 
-import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { Buffer } from "node:buffer";
 import "../lib/wasm_exec.js";
+import wasmGzipBase64 from "../lib/testscript_wasm.ts";
 
 /** A source file to document, as the core expects it. */
 export interface Input {
@@ -103,18 +103,12 @@ const globals = globalThis as unknown as {
   __testscript?: RawCore;
 };
 
-const WASM_URL = new URL("../lib/testscript.wasm.gz", import.meta.url);
-
-async function wasmBytes(url: URL): Promise<ArrayBuffer> {
-  const body = url.protocol === "file:"
-    ? new Blob([new Uint8Array(await readFile(fileURLToPath(url)))]).stream()
-    : await fetch(url).then((res) => {
-      if (!res.ok || !res.body) {
-        throw new Error(`testscript: cannot fetch ${url}: ${res.status}`);
-      }
-      return res.body;
-    });
-  const stream = body.pipeThrough(new DecompressionStream("gzip"));
+/** Decodes and decompresses the embedded Wasm core. */
+async function wasmBytes(): Promise<ArrayBuffer> {
+  const gz = new Uint8Array(Buffer.from(wasmGzipBase64, "base64"));
+  const stream = new Blob([gz]).stream().pipeThrough(
+    new DecompressionStream("gzip"),
+  );
   return await new Response(stream).arrayBuffer();
 }
 
@@ -131,7 +125,7 @@ export function loadCore(): Promise<Core> {
   core ??= (async () => {
     const go = new globals.Go();
     const { instance } = await WebAssembly.instantiate(
-      await wasmBytes(WASM_URL),
+      await wasmBytes(),
       go.importObject,
     );
     // run() resolves only when the Go program exits, which it never does:

@@ -23,7 +23,7 @@ git switch feat/mvp
 
 ### 1. 実行だけ確認する（必要なのは Deno だけ）
 
-ビルド済みの `lib/testscript.wasm.gz` をコミットしてあるので、Go がなくても動きます。
+ビルド済みの Wasm を `lib/testscript_wasm.ts`（gzip + base64）としてコミットしてあるので、Go がなくても動きます。
 
 ```sh
 deno task test        # example/ を対象にして test.html を生成
@@ -40,13 +40,13 @@ ok | 10 passed | 0 failed | 1 ignored; test cases: 17 passed, 0 failed | 1 file(
 ### 2. 一式を確認する（Go 1.27+ も必要）
 
 ```sh
-deno task build       # Wasm を再ビルドして lib/testscript.wasm.gz を更新
+deno task build       # Wasm を再ビルドして lib/testscript_wasm.ts を更新
 deno task check       # go vet / go test / deno check / deno test
 deno task test
 ```
 
 - 初回の `go` 実行でモジュールをダウンロードするので、ネットワークが必要です。
-- `deno task build` の `-n` 付き gzip は再現性のため。ただし Go のバージョンが違うと wasm 自体が変わるので、`lib/testscript.wasm.gz` の差分が出るのは想定内です。
+- `deno task build` の `-buildvcs=false` と `-n` 付き gzip は再現性のため（同じソース・同じ Go なら同じ `lib/testscript_wasm.ts` になることを確認済み）。ただし Go のバージョンが違うと wasm 自体が変わるので、差分が出るのは想定内です。
 
 ### 3. 失敗時の表示を確認する
 
@@ -99,7 +99,8 @@ deno run -A --reload=http://127.0.0.1:8766 http://127.0.0.1:8766/cli.ts -o /tmp/
 - [ ] **Windows / Linux での動作**: パスの扱い（`resolvePath`）は POSIX しか確認していません。
 - [ ] **サードパーティのライセンス表記**: Wasm には typescript-go (Apache-2.0)、goldmark (MIT)、Go ランタイム (BSD) が入っています。JSR に公開する前に、`THIRD_PARTY_NOTICES` などを同梱するか決めること。
 - [ ] **型チェックに TS7 を使うか**: 今は Deno 同梱の TypeScript で型チェックしていて、TS7 は解析にしか使っていません。
-- [ ] **Node.js から JSR パッケージとして使う**: `npx jsr add` で入れた場合に、Wasm (`lib/testscript.wasm.gz`) が npm 互換パッケージに含まれて読めるかは未確認です。CLI を npm の bin として配る方法も未決定です（今は clone して `node cli.ts`）。
+- [ ] **Node.js から JSR パッケージとして使う**: Wasm は `import` で読む `lib/testscript_wasm.ts` に埋め込んだので、npm 互換の tarball（「エントリポイントから reachable なコード」が入る）にも含まれるはずですが、JSR に公開していないので未確認です。
+- [x] **Node.js 向けの CLI 配布**: JSR には npm の `bin` を配る仕組みがありません（2026-12 時点。jsr-io/jsr#157 が open、`bin` を足す PR jsr-io/jsr#284 は未マージ）。当面は `node node_modules/@a-skua/testscript/cli.js` を直接実行してもらう方針（2026-12-06 決定）。今回は Node.js で動くことの確認（clone して `node cli.ts`）までにとどめています。
 - [ ] **Node.js の古いバージョン**: 確認したのは 24.0.1 のみ。22.18+ / 23.6+ で動く想定（type stripping が既定で有効になったバージョン）ですが未確認です。
 - [ ] **Node.js でのサンドボックス**: 例は権限の制限なしで実行されます。`--permission` を既定にするかは未決定です。
 - [ ] **`main` へのマージ**: `feat/mvp` はまだマージしていません。

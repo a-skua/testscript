@@ -99,6 +99,18 @@ deno run -A cli.ts --runtime node src    # Deno から起動して、例は Node
 node cli.ts --runtime deno src           # Node.js から起動して、例は Deno で
 ```
 
+JSR は npm の `bin` を配れない（npm 互換レイヤーに `bin` がない）ので、Node.js
+では `node_modules` にインストールされた JS を直接実行してもらう想定です（JSR
+に未公開のため、この手順は未確認）。
+
+```sh
+npx jsr add -D @a-skua/testscript
+node node_modules/@a-skua/testscript/cli.js src
+```
+
+`package.json` の `scripts` に書いておくと便利です:
+`"testscript": "node node_modules/@a-skua/testscript/cli.js src"`
+
 `--runtime node` のときの動き:
 
 - **実行**: `node` でそのまま実行します。TypeScript は Node.js の type stripping
@@ -150,9 +162,13 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
   `github.com/microsoft/typescript-go/shim/testscript`
   というモジュールパスの小さなモジュールを置き、 `replace` で参照することで Go
   の internal 制約を満たしています（型エイリアスと関数変数のみ）。
-- **Wasm**: `GOOS=js GOARCH=wasm` でビルドし、gzip したもの
-  (`lib/testscript.wasm.gz`, 約 4MB) を同梱。 ホストは `DecompressionStream`
-  で展開して読み込むので、ローカルでも JSR(https) 経由でも動きます。
+- **Wasm**: `GOOS=js GOARCH=wasm` でビルドし、gzip して base64 にした文字列を
+  `lib/testscript_wasm.ts`（約 5.3MB、`scripts/embed.ts` が生成）として同梱。
+  `import` で読み込むので、ローカルでも JSR(https) 経由でも、JSR の npm
+  互換レイヤーやバンドラ経由でも、ファイルの置き場所に関係なく一緒に配られます。
+  ホストは `DecompressionStream` で展開します。
+  - `-buildvcs=false` でビルドします。付けないと Go がコミットハッシュと dirty
+    フラグを埋め込むので、コミットするたびに Wasm が変わってしまいます。
   - `html/template` は使っていません。reflect の `MethodByName`
     が使われるとリンカのデッドコード除去が効かなくなり、 TypeScript AST
     の全メソッドが残って 15MB → 60MB に膨らむためです。
@@ -168,7 +184,7 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
 TypeScript 5.0+ の tsc）
 
 ```sh
-deno task build   # Wasm をビルドして lib/testscript.wasm.gz を更新
+deno task build   # Wasm をビルドして lib/testscript_wasm.ts を更新
 deno task check   # go vet / go test / deno check / deno test
 deno task test    # example/ のレポート (test.html) を生成
 deno task test:node   # 同じことを Node.js で
