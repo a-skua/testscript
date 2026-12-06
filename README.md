@@ -7,7 +7,7 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
 - 現状と動作確認の手順: [docs/STATUS.md](docs/STATUS.md)
 
 ```sh
-deno task test          # example/ を対象に実行し test.html を生成
+deno task test          # example/math.ts を対象に実行し test.html を生成
 deno run -A cli.ts src  # 任意のディレクトリ/ファイルを対象に実行
 node cli.ts src         # Node.js で実行（例も Node.js で動く。後述）
 ```
@@ -186,8 +186,9 @@ TypeScript 5.0+ の tsc）
 ```sh
 deno task build   # Wasm をビルドして lib/testscript_wasm.ts を更新
 deno task check   # go vet / go test / deno check / deno test
-deno task test    # example/ のレポート (test.html) を生成
+deno task test    # example/math.ts のレポート (test.html) を生成
 deno task test:node   # 同じことを Node.js で
+deno task test:failing   # わざと失敗する example/failing.ts のレポート (test-failing.html)
 ```
 
 `deno test` の Node.js 向けテストは、`node`

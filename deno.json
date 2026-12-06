@@ -8,8 +8,9 @@
   },
   "tasks": {
     "build": "GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false -ldflags='-s -w' -o lib/testscript.wasm ./cmd/testscript-wasm && gzip -9 -n -f -c lib/testscript.wasm > lib/testscript.wasm.gz && deno run -A scripts/embed.ts lib/testscript.wasm.gz lib/testscript_wasm.ts",
-    "test": "deno run -A cli.ts example",
-    "test:node": "node --disable-warning=ExperimentalWarning cli.ts example",
+    "test": "deno run -A cli.ts example/math.ts",
+    "test:node": "node --disable-warning=ExperimentalWarning cli.ts example/math.ts",
+    "test:failing": "deno run -A cli.ts -o test-failing.html example/failing.ts",
     "check": "go vet ./... && go test ./... && deno check mod.ts cli.ts && deno test -A"
   },
   "lint": {

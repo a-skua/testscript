@@ -26,7 +26,7 @@ git switch feat/mvp
 ビルド済みの Wasm を `lib/testscript_wasm.ts`（gzip + base64）としてコミットしてあるので、Go がなくても動きます。
 
 ```sh
-deno task test        # example/ を対象にして test.html を生成
+deno task test        # example/math.ts を対象にして test.html を生成
 open test.html        # macOS の場合
 deno test -A          # Deno 側のテスト（結合テストを含む）
 ```
@@ -50,34 +50,24 @@ deno task test
 
 ### 3. 失敗時の表示を確認する
 
-失敗する例を含むファイルを作って実行すれば、失敗の表示を確認できます（下はそのまま使える例）。
-
-````ts
-/**
- * ```test
- * (1, 2): 3
- * (2, 2): 4
- * (1 2): 3
- * ```
- *
- * ```ts
- * const n: string = add(1, 2);
- * ```
- */
-export function add(a: number, b: number): number {
-  return a + b + (a > 1 ? 1 : 0);
-}
-````
+わざと失敗する例を `example/failing.ts` に置いてあります（値の不一致、想定外の例外、`throws` なのに返る、パースできない行、Promise の reject、型エラー、実行時エラー）。
 
 ```sh
-deno run -A cli.ts -o /tmp/fail.html path/to/that/dir
+deno task test:failing   # test-failing.html を生成（exit 1 になるのが正しい）
+open test-failing.html
+```
+
+期待する結果:
+
+```
+FAILED | 0 passed | 7 failed; test cases: 5 passed, 5 failed | 1 file(s)
 ```
 
 ### 4. Node.js で確認する（Node.js 22.18+ と TypeScript 5.0+ が必要）
 
 ```sh
 npm i -D typescript      # tsc がない場合（PATH に新しい tsc があれば不要）
-deno task test:node      # example/ を Node.js で実行
+deno task test:node      # example/math.ts を Node.js で実行
 TESTSCRIPT_TSC=./node_modules/.bin/tsc deno test -A   # Node.js 向けテストも含めて実行
 ```
 
@@ -89,7 +79,7 @@ TESTSCRIPT_TSC=./node_modules/.bin/tsc deno test -A   # Node.js 向けテスト�
 
 ```sh
 python3 -m http.server 8766 --bind 127.0.0.1 &
-deno run -A --reload=http://127.0.0.1:8766 http://127.0.0.1:8766/cli.ts -o /tmp/remote.html example
+deno run -A --reload=http://127.0.0.1:8766 http://127.0.0.1:8766/cli.ts -o /tmp/remote.html example/math.ts
 ```
 
 公開前のチェック: `deno publish --dry-run --allow-dirty`（2026-12-06 時点で通過）

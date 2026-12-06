@@ -66,7 +66,7 @@ Deno.test("parseArgs", () => {
 for (const runtime of runtimes) {
   Deno.test(`example/math.ts passes (${runtime})`, async () => {
     const report = await testscript({
-      paths: [new URL("./example", import.meta.url).pathname],
+      paths: [new URL("./example/math.ts", import.meta.url).pathname],
       output: "",
       ...runtimeOptions(runtime),
     });
@@ -74,6 +74,33 @@ for (const runtime of runtimes) {
     assertEquals(report.summary.failed, 0);
     assertGreaterOrEqual(report.summary.passed, 10, "too few examples ran");
     assertStringIncludes(report.html, "example/math.ts");
+  });
+
+  Deno.test(`example/failing.ts fails as documented (${runtime})`, async () => {
+    const report = await testscript({
+      paths: [new URL("./example/failing.ts", import.meta.url).pathname],
+      cwd: new URL(".", import.meta.url).pathname,
+      output: "",
+      ...runtimeOptions(runtime),
+    });
+    const s = report.summary;
+    assertEquals(
+      [s.passed, s.failed, s.casesPassed, s.casesFailed],
+      [0, 7, 5, 5],
+    );
+    assertEquals(
+      report.failures.map((f) => [f.line, f.symbol]),
+      [
+        [17, "double"],
+        [30, "parsePositive"],
+        [51, "userName"],
+        [58, "userName"],
+        [74, "yen"],
+        [81, "yen"],
+        [88, "yen"],
+      ],
+    );
+    assertEquals(report.failures[0].message, "double(3): expected 6, got 7");
   });
 
   Deno.test(`failures are reported (${runtime})`, async () => {
@@ -167,7 +194,7 @@ Deno.test({
   name: "the CLI runs under Node.js",
   ignore: !hasNode,
   async fn() {
-    const args = ["cli.ts", "-q", "-o", "", "example"];
+    const args = ["cli.ts", "-q", "-o", "", "example/math.ts"];
     if (tsc) args.splice(1, 0, "--tsc", tsc);
     else args.splice(1, 0, "--no-check");
     const out = await new Deno.Command("node", {
