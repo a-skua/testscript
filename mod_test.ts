@@ -1,10 +1,43 @@
+import {
+  assert,
+  assertEquals,
+  assertGreaterOrEqual,
+  assertMatch,
+  assertNotMatch,
+  assertStringIncludes,
+  assertThrows,
+} from "@std/assert";
 import { parseArgs } from "./cli.ts";
-import { relative, resolvePath, testscript } from "./mod.ts";
+import { relative, resolvePath, type Runtime, testscript } from "./mod.ts";
 
-function assertEquals(actual: unknown, expected: unknown) {
-  const a = JSON.stringify(actual), e = JSON.stringify(expected);
-  if (a !== e) throw new Error(`expected ${e}, got ${a}`);
+/** Whether `cmd --version` runs, and its output. */
+async function version(cmd: string): Promise<string | undefined> {
+  try {
+    const out = await new Deno.Command(cmd, { args: ["--version"] }).output();
+    return out.success ? new TextDecoder().decode(out.stdout) : undefined;
+  } catch {
+    return undefined;
+  }
 }
+
+const hasNode = (await version("node")) !== undefined;
+/** A tsc 5+ for the Node.js tests: $TESTSCRIPT_TSC, or tsc on the PATH. */
+const tsc = await (async () => {
+  const cmd = Deno.env.get("TESTSCRIPT_TSC") ?? "tsc";
+  const v = (await version(cmd))?.match(/(\d+)\.\d+\.\d+/);
+  return v && Number(v[1]) >= 5 ? cmd : undefined;
+})();
+if (hasNode && !tsc) {
+  console.warn(
+    "Node.js tests run without type checking: set TESTSCRIPT_TSC to a tsc 5+",
+  );
+}
+const runtimes: Runtime[] = hasNode ? ["deno", "node"] : ["deno"];
+/** Options that make `runtime` usable in this environment. */
+const runtimeOptions = (runtime: Runtime) =>
+  runtime === "node" ? { runtime, tsc, check: tsc !== undefined } : {
+    runtime,
+  };
 
 Deno.test("resolvePath", () => {
   assertEquals(resolvePath("/a/b", "c/../d.ts"), "/a/b/d.ts");
@@ -20,54 +53,131 @@ Deno.test("parseArgs", () => {
   assertEquals(args.paths, ["src"]);
   assertEquals(args.output, "out.html");
   assertEquals(args.quiet, true);
-  assertEquals(args.denoFlags, ["--allow-read"]);
+  assertEquals(args.runtimeFlags, ["--allow-read"]);
+  const node = parseArgs(["-r", "node", "--no-check", "--tsc", "x/tsc"]);
+  assertEquals([node.runtime, node.check, node.tsc], ["node", false, "x/tsc"]);
+  assertThrows(
+    () => parseArgs(["--runtime", "bun"]),
+    Error,
+    "--runtime must be deno or node",
+  );
 });
 
-Deno.test("example/math.ts passes", async () => {
-  const report = await testscript({
-    paths: [new URL("./example", import.meta.url).pathname],
-    output: "",
+for (const runtime of runtimes) {
+  Deno.test(`example/math.ts passes (${runtime})`, async () => {
+    const report = await testscript({
+      paths: [new URL("./example", import.meta.url).pathname],
+      output: "",
+      ...runtimeOptions(runtime),
+    });
+    assertEquals(report.failures, []);
+    assertEquals(report.summary.failed, 0);
+    assertGreaterOrEqual(report.summary.passed, 10, "too few examples ran");
+    assertStringIncludes(report.html, "example/math.ts");
   });
-  assertEquals(report.failures, []);
-  assertEquals(report.summary.failed, 0);
-  if (report.summary.passed < 10) throw new Error("too few examples ran");
-  if (!report.html.includes("example/math.ts")) {
-    throw new Error("report lacks the file");
-  }
-});
 
-Deno.test("failures are reported", async () => {
-  const dir = await Deno.makeTempDir();
-  try {
-    await Deno.writeTextFile(
-      `${dir}/m.ts`,
-      [
-        "/**",
-        " * ```test",
-        " * (1): 2",
-        " * (2): 3",
-        " * ```",
-        " *",
-        " * ```ts",
-        ' * throw new Error("boom");',
-        " * ```",
-        " */",
-        "export function inc(n: number): number { return n === 2 ? 0 : n + 1; }",
-      ].join("\n"),
-    );
-    const report = await testscript({ paths: [dir], cwd: dir, output: "" });
-    assertEquals(report.summary.failed, 2);
-    assertEquals(report.summary.casesPassed, 1);
-    assertEquals(
-      report.failures.map((f) => [f.file, f.line, f.symbol]),
-      [["m.ts", 3, "inc"], ["m.ts", 8, "inc"]],
-    );
-    assertEquals(report.failures[0].message, "inc(2): expected 3, got 0");
-    // The temporary programs are removed.
-    const names = [];
-    for await (const e of Deno.readDir(dir)) names.push(e.name);
-    assertEquals(names, ["m.ts"]);
-  } finally {
-    await Deno.remove(dir, { recursive: true });
-  }
+  Deno.test(`failures are reported (${runtime})`, async () => {
+    const dir = await Deno.makeTempDir();
+    try {
+      await Deno.writeTextFile(
+        `${dir}/m.ts`,
+        [
+          "/**",
+          " * ```test",
+          " * (1): 2",
+          " * (2): 3",
+          " * ```",
+          " *",
+          " * ```ts",
+          ' * throw new Error("boom");',
+          " * ```",
+          " */",
+          "export function inc(n: number): number { return n === 2 ? 0 : n + 1; }",
+        ].join("\n"),
+      );
+      const stderr: string[] = [];
+      const report = await testscript({
+        paths: [dir],
+        cwd: dir,
+        output: "",
+        ...runtimeOptions(runtime),
+        onResult: (_, r) => stderr.push(r.stderr),
+      });
+      assertEquals(report.summary.failed, 2);
+      assertEquals(report.summary.casesPassed, 1);
+      assertEquals(
+        report.failures.map((f) => [f.file, f.line, f.symbol]),
+        [["m.ts", 3, "inc"], ["m.ts", 8, "inc"]],
+      );
+      assertEquals(report.failures[0].message, "inc(2): expected 3, got 0");
+      assertStringIncludes(report.failures[1].message, "Error: boom");
+      // The stack trace points at the documentation.
+      const trace = stderr.join("\n");
+      assertStringIncludes(trace, "m.ts:8:");
+      assertNotMatch(trace, /\.testscript-/);
+      // The temporary programs are removed.
+      const names = [];
+      for await (const e of Deno.readDir(dir)) names.push(e.name);
+      assertEquals(names, ["m.ts"]);
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+
+  Deno.test({
+    name: `type errors are reported (${runtime})`,
+    ignore: runtime === "node" && !tsc,
+    async fn() {
+      const dir = await Deno.makeTempDir();
+      try {
+        await Deno.writeTextFile(
+          `${dir}/m.ts`,
+          [
+            "/**",
+            " * ```ts",
+            " * const s: string = one();",
+            " * ```",
+            " */",
+            "export function one(): number { return 1; }",
+          ].join("\n"),
+        );
+        const stderr: string[] = [];
+        const report = await testscript({
+          paths: [dir],
+          cwd: dir,
+          output: "",
+          ...runtimeOptions(runtime),
+          onResult: (_, r) => stderr.push(r.stderr),
+        });
+        assertEquals(report.summary.failed, 1);
+        const out = stderr.join("\n");
+        assertMatch(out, /TS2322/);
+        assertStringIncludes(out, "m.ts:3:");
+        const names = [];
+        for await (const e of Deno.readDir(dir)) names.push(e.name);
+        assertEquals(names, ["m.ts"]);
+      } finally {
+        await Deno.remove(dir, { recursive: true });
+      }
+    },
+  });
+}
+
+Deno.test({
+  name: "the CLI runs under Node.js",
+  ignore: !hasNode,
+  async fn() {
+    const args = ["cli.ts", "-q", "-o", "", "example"];
+    if (tsc) args.splice(1, 0, "--tsc", tsc);
+    else args.splice(1, 0, "--no-check");
+    const out = await new Deno.Command("node", {
+      args,
+      cwd: new URL(".", import.meta.url).pathname,
+    }).output();
+    const stdout = new TextDecoder().decode(out.stdout);
+    const stderr = new TextDecoder().decode(out.stderr);
+    assert(out.success, `exit ${out.code}: ${stdout}${stderr}`);
+    assertStringIncludes(stdout, "ok | ");
+    assertStringIncludes(stdout, "| 0 failed");
+  },
 });

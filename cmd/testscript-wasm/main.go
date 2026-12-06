@@ -8,8 +8,8 @@
 //	plan(inputsJSON)                      -> planJSON
 //	render(planJSON, resultsJSON, metaJSON) -> outputJSON
 //
-// The host (Deno) does all I/O: it reads the files, runs the jobs of the plan
-// and writes the report.
+// The host (Deno or Node.js) does all I/O: it reads the files, runs the
+// jobs of the plan and writes the report.
 package main
 
 import (

@@ -3,6 +3,8 @@
  * @module
  */
 
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import "../lib/wasm_exec.js";
 
 /** A source file to document, as the core expects it. */
@@ -105,7 +107,7 @@ const WASM_URL = new URL("../lib/testscript.wasm.gz", import.meta.url);
 
 async function wasmBytes(url: URL): Promise<ArrayBuffer> {
   const body = url.protocol === "file:"
-    ? (await Deno.open(url)).readable
+    ? new Blob([new Uint8Array(await readFile(fileURLToPath(url)))]).stream()
     : await fetch(url).then((res) => {
       if (!res.ok || !res.body) {
         throw new Error(`testscript: cannot fetch ${url}: ${res.status}`);

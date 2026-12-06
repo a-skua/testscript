@@ -9,6 +9,7 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
 ```sh
 deno task test          # example/ を対象に実行し test.html を生成
 deno run -A cli.ts src  # 任意のディレクトリ/ファイルを対象に実行
+node cli.ts src         # Node.js で実行（例も Node.js で動く。後述）
 ```
 
 ## 書き方
@@ -36,7 +37,7 @@ export function add(a: number, b: number): number {
 
 | 言語                        | 動作                                                            | 成功条件                           |
 | --------------------------- | --------------------------------------------------------------- | ---------------------------------- |
-| `ts` / `typescript` (`tsx`) | 型チェック付きで実行 (`deno run --check`)                       | 正常終了すること                   |
+| `ts` / `typescript` (`tsx`) | 型チェック付きで実行 (`deno run --check` / `tsc` → `node`)      | 正常終了すること                   |
 | `js` / `javascript` (`jsx`) | 実行                                                            | 正常終了すること                   |
 | `test`                      | 1 行 1 ケース `(引数): 期待値` で、ドキュメント対象の関数を呼ぶ | 戻り値が期待値と構造的に等しいこと |
 
@@ -61,9 +62,14 @@ export function add(a: number, b: number): number {
 ## CLI
 
 ```
-testscript [options] [paths...] [-- flags for each "deno run"]
+testscript [options] [paths...] [-- flags for each "deno run" / "node"]
 
   -o, --output <file>   出力先 (default: test.html)
+  -r, --runtime <name>  例を実行するランタイム: deno | node
+                        (default: testscript 自身を動かしているランタイム)
+      --no-check        TypeScript の例を型チェックしない
+      --tsc <path>      node で型チェックに使う tsc
+                        (default: 最寄りの node_modules/.bin/tsc → PATH の tsc)
   -j, --jobs <n>        並列数
       --timeout <ms>    1 例あたりの制限時間 (default: 60000)
       --title <text>    レポートのタイトル
@@ -73,23 +79,68 @@ testscript [options] [paths...] [-- flags for each "deno run"]
 - パス省略時はカレントディレクトリ以下の `.ts/.tsx/.mts/.js/.jsx/.mjs`
   を対象にします（`node_modules`、`.`
   で始まるもの、`*.d.ts`、`*_test.*`/`*.test.*` は除外）。
-- 例は権限なし (`--no-prompt`) で実行されます。必要なら `--` の後ろに `deno run`
-  のフラグを渡します: `testscript src -- --allow-read`
+- deno では、例は権限なし (`--no-prompt`) で実行されます。必要なら `--` の後ろに
+  `deno run` のフラグを渡します: `testscript src -- --allow-read`
 - 失敗があれば exit code 1。
 
 ライブラリとしても使えます: `import { testscript } from "./mod.ts"`（`mod.ts` の
 JSDoc 参照）。
 
+## Node.js で使う
+
+ホスト（`cli.ts` / `mod.ts`）は `node:`
+の組み込みモジュールだけで書いてあるので、Deno でも Node.js
+でも動きます。例を実行するランタイムは `--runtime` で選べます（省略時は
+testscript 自身を動かしているランタイム）。
+
+```sh
+node cli.ts src                          # Node.js で例を実行
+deno run -A cli.ts --runtime node src    # Deno から起動して、例は Node.js で
+node cli.ts --runtime deno src           # Node.js から起動して、例は Deno で
+```
+
+`--runtime node` のときの動き:
+
+- **実行**: `node` でそのまま実行します。TypeScript は Node.js の type stripping
+  で動くので、**Node.js 22.18+ / 23.6+** が必要です（開発時は 24.0.1
+  で確認）。生成するプログラムは `.mts` / `.mjs` なので、`package.json` の
+  `"type"` にかかわらず ES Module として動きます。
+- **型チェック**: 実行の前に `tsc` で型チェックします（**TypeScript 5.0
+  以上**）。tsc は最寄りの `node_modules/.bin/tsc`、なければ PATH の `tsc`
+  を使います（`--tsc` で指定可能）。tsc
+  がない、または古い場合はエラーで止まります。型チェックしないなら `--no-check`
+  を付けてください。
+  - 例ごとに一時的な tsconfig.json を作り、プロジェクトの最寄りの
+    `tsconfig.json` を `extends` します。なので `types` / `lib` / `strict`
+    などはプロジェクトの設定に従います。tsconfig.json がない場合は `strict` +
+    `esnext` + `moduleResolution: bundler` を使い、`@types/node` があれば
+    `types: ["node"]` を付けます。
+  - deno と同様、型エラーのある `ts` ブロックは実行しません。`test`
+    ブロックは型エラーがあっても各ケースを実行して結果を表に出します（ブロックは失敗扱い）。
+- **サンドボックスなし**: deno
+  と違い、例は権限の制限なしで実行されます。制限したい場合は
+  `-- --permission --allow-fs-read=...` のように Node.js の permission model
+  のフラグを渡せます（この組み合わせは未検証）。
+- type stripping で消せない構文（`enum`、`namespace`、constructor の parameter
+  properties など）は、ドキュメント対象のファイルも含めて Node.js
+  では動きません。`-- --experimental-transform-types`
+  を渡すか、消せる構文で書いてください。
+- `tsx` / `jsx` ブロックは Node.js では実行できません。
+- `node cli.ts` 自体の起動時に Node.js の type stripping の ExperimentalWarning
+  が出ます。気になる場合は `node --disable-warning=ExperimentalWarning cli.ts`
+  で起動してください（`deno task test:node` はこの形です）。
+
 ## 構成
 
 ```
-Deno (host: I/O と実行)                     Go → Wasm (core: 解析と生成)
+Deno / Node.js (host: I/O と実行)           Go → Wasm (core: 解析と生成)
 ─────────────────────────                  ───────────────────────────────
 cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で plan/render を公開
   ファイル収集・読み込み  ──plan(JSON)──▶    internal/extract    typescript-go (TS7) のパーサで AST 解析
                                              internal/jsdoc      JSDoc → 説明/タグ/コードブロック
   各ジョブを                ◀──jobs──        internal/testblock  `(args): expected` のパース
-  deno run --check で実行                    internal/plan       実行用プログラム生成・行番号マップ
+  deno run --check か                        internal/plan       実行用プログラム生成・行番号マップ
+  tsc → node で実行 (src/run.ts)
   stdout/stderr 収集      ──render(JSON)──▶  internal/report     HTML 生成 (goldmark で Markdown)
   test.html 書き出し      ◀──HTML──
 ```
@@ -105,19 +156,31 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
   - `html/template` は使っていません。reflect の `MethodByName`
     が使われるとリンカのデッドコード除去が効かなくなり、 TypeScript AST
     の全メソッドが残って 15MB → 60MB に膨らむためです。
-- Wasm からはプロセスを起動できないので、スニペットの実行はホスト (Deno)
-  が担当します。 実行用ファイルはドキュメント対象ファイルと同じディレクトリに
+- Wasm からはプロセスを起動できないので、スニペットの実行はホスト (Deno /
+  Node.js) が担当します。
+  実行用ファイルはドキュメント対象ファイルと同じディレクトリに
   `.testscript-<pid>-<job>.ts` として一時的に書き、終了後に削除します（相対
   import をそのまま解決させるため）。
 
 ## 開発
 
-必要なもの: Go 1.27+, Deno 2.x
+必要なもの: Go 1.27+, Deno 2.x（Node.js 側のテストには Node.js 22.18+ と
+TypeScript 5.0+ の tsc）
 
 ```sh
 deno task build   # Wasm をビルドして lib/testscript.wasm.gz を更新
 deno task check   # go vet / go test / deno check / deno test
 deno task test    # example/ のレポート (test.html) を生成
+deno task test:node   # 同じことを Node.js で
+```
+
+`deno test` の Node.js 向けテストは、`node`
+がなければスキップします。型チェックには `TESTSCRIPT_TSC`（なければ PATH の
+`tsc`）を使い、5.0
+未満やない場合は型チェックなしで実行します（型エラーのテストはスキップ）。
+
+```sh
+TESTSCRIPT_TSC=path/to/node_modules/.bin/tsc deno task check
 ```
 
 `lib/wasm_exec.js` は Go 配布物 (`$(go env GOROOT)/lib/wasm/wasm_exec.js`)
@@ -125,11 +188,12 @@ deno task test    # example/ のレポート (test.html) を生成
 
 ## 現状の制約 (MVP)
 
-- 型チェックは Deno 同梱の TypeScript で行います（TS7 は解析のみに使用）。
+- 型チェックは Deno 同梱の TypeScript か、Node.js では利用者の tsc
+  で行います（同梱の TS7 は解析のみに使用）。
 - `export * from "..."` で再エクスポートされた名前は自動 import されません。
 - `test` ブロックはインスタンスメソッド・非 export
   関数に使えません（エラーとして報告）。
-- 1 コードブロック = 1 `deno run`
+- 1 コードブロック = 1 `deno run`（node では `tsc` + `node` の 2 つ）
   プロセスなので、例が多いと起動コストがかかります。
 - Windows のパスは未検証です。
 - Go モジュールとしての利用（`go install` など）は想定していません（`tsshim` を

@@ -36,15 +36,47 @@ func splitResults(stdout string) (string, []caseResult) {
 }
 
 // firstLine returns the first meaningful line of stderr, or the fallback.
+//
+// Node.js starts the report of an uncaught error with where it was thrown:
+//
+//	math.ts:12
+//	throw new Error("boom");
+//	      ^
+//
+//	Error: boom
+//
+// Such a header is skipped, so that the message is "Error: boom".
 func firstLine(stderr, fallback string, args ...any) string {
-	for _, l := range strings.Split(stderr, "\n") {
-		l = strings.TrimSpace(l)
+	lines := strings.Split(stderr, "\n")
+	for i := 0; i < len(lines); i++ {
+		l := strings.TrimSpace(lines[i])
 		if l == "" || strings.HasPrefix(l, "Check ") || strings.HasPrefix(l, "Download ") {
+			continue
+		}
+		if isLocation(l) && i+2 < len(lines) && isCaret(lines[i+2]) {
+			i += 2
 			continue
 		}
 		return l
 	}
 	return fmt.Sprintf(fallback, args...)
+}
+
+// isLocation reports whether l is only a location such as "math.ts:12".
+// Messages of Deno and tsc (which also show a caret) contain ": ".
+func isLocation(l string) bool {
+	i := strings.LastIndexByte(l, ':')
+	if i <= 0 || i == len(l)-1 || strings.Contains(l, ": ") {
+		return false
+	}
+	_, err := strconv.Atoi(l[i+1:])
+	return err == nil
+}
+
+// isCaret reports whether l only points at a column with ^ characters.
+func isCaret(l string) bool {
+	t := strings.TrimSpace(l)
+	return t != "" && strings.Trim(t, "^") == ""
 }
 
 func caseFailureMessage(cases []caseView, errs []testblock.Error) string {

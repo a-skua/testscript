@@ -20,6 +20,16 @@
  * @module
  */
 
+import { readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { availableParallelism } from "node:os";
+import process from "node:process";
+import {
+  createRunner,
+  hostRuntime,
+  type Runner,
+  runProgram,
+  type Runtime,
+} from "./src/run.ts";
 import {
   type Failure,
   type Job,
@@ -28,7 +38,7 @@ import {
   type Summary,
 } from "./src/wasm.ts";
 
-export type { Failure, Summary };
+export type { Failure, Runtime, Summary };
 
 /** Options of {@link testscript}. */
 export interface Options {
@@ -36,10 +46,25 @@ export interface Options {
   paths?: string[];
   /** Where to write the report. Defaults to `test.html`. Empty: no file. */
   output?: string;
-  /** The working directory. Defaults to `Deno.cwd()`. */
+  /** The working directory. Defaults to the current directory. */
   cwd?: string;
-  /** Extra flags for `deno run`, e.g. `["--allow-read"]`. */
-  denoFlags?: string[];
+  /**
+   * What runs the examples. Defaults to the runtime testscript runs under.
+   *
+   * - `deno`: `deno run --check`, without permissions.
+   * - `node`: `node` (TypeScript by type stripping), type checked with
+   *   `tsc` beforehand. Not sandboxed.
+   */
+  runtime?: Runtime;
+  /** Extra flags for `deno run` or `node`, e.g. `["--allow-read"]`. */
+  runtimeFlags?: string[];
+  /** Type check TypeScript examples. Defaults to `true`. */
+  check?: boolean;
+  /**
+   * The `tsc` to type check with under Node.js. Defaults to the nearest
+   * `node_modules/.bin/tsc`, then `tsc` on the `PATH`.
+   */
+  tsc?: string;
   /** How many examples run at the same time. */
   concurrency?: number;
   /** Time limit of one example in milliseconds. Defaults to 60 000. */
@@ -78,8 +103,8 @@ export function resolvePath(cwd: string, p: string): string {
 }
 
 async function collect(path: string, out: string[], explicit: boolean) {
-  const stat = await Deno.stat(path);
-  if (stat.isFile) {
+  const st = await stat(path);
+  if (st.isFile()) {
     if (
       explicit || (SOURCE_EXT.test(path) && !SKIP_FILE.test(basename(path)))
     ) {
@@ -87,11 +112,11 @@ async function collect(path: string, out: string[], explicit: boolean) {
     }
     return;
   }
-  if (!stat.isDirectory) return;
+  if (!st.isDirectory()) return;
   const entries: string[] = [];
-  for await (const e of Deno.readDir(path)) {
+  for (const e of await readdir(path, { withFileTypes: true })) {
     if (e.name.startsWith(".")) continue;
-    if (e.isDirectory && SKIP_DIR.has(e.name)) continue;
+    if (e.isDirectory() && SKIP_DIR.has(e.name)) continue;
     entries.push(e.name);
   }
   entries.sort();
@@ -106,7 +131,7 @@ function basename(p: string): string {
  * Documents and tests the given files, then writes the report.
  */
 export async function testscript(options: Options = {}): Promise<Report> {
-  const cwd = resolvePath("/", options.cwd ?? Deno.cwd());
+  const cwd = resolvePath("/", options.cwd ?? process.cwd());
   const output = options.output ?? "test.html";
   const files: string[] = [];
   for (const p of options.paths?.length ? options.paths : ["."]) {
@@ -116,16 +141,25 @@ export async function testscript(options: Options = {}): Promise<Report> {
 
   const core = await loadCore();
   const inputs = await Promise.all(
-    files.map(async (path) => ({ path, text: await Deno.readTextFile(path) })),
+    files.map(async (path) => ({ path, text: await readFile(path, "utf8") })),
   );
   const { json, plan } = core.plan(inputs);
 
+  const timeoutMs = options.timeoutMs ?? 60_000;
+  const runner = await createRunner({
+    runtime: options.runtime ?? hostRuntime(),
+    check: options.check ?? true,
+    flags: options.runtimeFlags ?? [],
+    cwd,
+    timeoutMs,
+    tsc: options.tsc,
+  }, plan.jobs.some((j) => j.ext === ".ts" || j.ext === ".tsx"));
   const results = await runJobs(plan.jobs, {
     cwd,
-    denoFlags: options.denoFlags ?? [],
+    runner,
     concurrency: options.concurrency ??
-      Math.max(1, Math.min(8, navigator.hardwareConcurrency ?? 4)),
-    timeoutMs: options.timeoutMs ?? 60_000,
+      Math.max(1, Math.min(8, availableParallelism())),
+    timeoutMs,
     onResult: options.onResult,
   });
 
@@ -133,10 +167,9 @@ export async function testscript(options: Options = {}): Promise<Report> {
     title: options.title ?? `${basename(cwd) || "testscript"} — testscript`,
     root: cwd,
     generatedAt: new Date().toISOString(),
-    runtime:
-      `Deno ${Deno.version.deno} · TypeScript ${Deno.version.typescript}`,
+    runtime: runner.description,
   });
-  if (outputPath) await Deno.writeTextFile(outputPath, out.html);
+  if (outputPath) await writeFile(outputPath, out.html);
   return {
     summary: out.summary,
     failures: out.failures ?? [],
@@ -148,7 +181,7 @@ export async function testscript(options: Options = {}): Promise<Report> {
 
 interface RunOptions {
   cwd: string;
-  denoFlags: string[];
+  runner: Runner;
   concurrency: number;
   timeoutMs: number;
   onResult?: (job: Job, result: JobResult) => void;
@@ -168,113 +201,57 @@ async function runJobs(jobs: Job[], opts: RunOptions): Promise<JobResult[]> {
   return results;
 }
 
-const decoder = new TextDecoder();
-const RESULT_MARKER = "\x00testscript:result:";
-const TYPE_ERROR = /TS\d+ \[ERROR\]|Type checking failed/;
-
 async function runJob(job: Job, opts: RunOptions): Promise<JobResult> {
-  // The program sits next to the documented file so that relative imports
-  // (and the import of the file itself) resolve like they would there.
-  const name = `.testscript-${Deno.pid}-${job.id}${job.ext}`;
-  const file = `${job.dir}/${name}`;
-  await Deno.writeTextFile(file, job.code);
   const start = performance.now();
-  try {
-    const cmd = new Deno.Command(Deno.execPath(), {
-      args: [
-        "run",
-        "--check",
-        "--quiet",
-        "--no-prompt",
-        ...opts.denoFlags,
-        file,
-      ],
-      cwd: opts.cwd,
-      env: { NO_COLOR: "1" },
-      stdin: "null",
-      stdout: "piped",
-      stderr: "piped",
-    });
-    const child = cmd.spawn();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      try {
-        child.kill("SIGKILL");
-      } catch { /* already exited */ }
-    }, opts.timeoutMs);
-    let out = await child.output();
-    clearTimeout(timer);
-    const firstStderr = decoder.decode(out.stderr);
-    const firstCode = out.code;
-    if (
-      job.kind === "cases" && !timedOut && out.code !== 0 &&
-      !decoder.decode(out.stdout).includes(RESULT_MARKER) &&
-      TYPE_ERROR.test(firstStderr)
-    ) {
-      // Type checking failed. Run the cases anyway so that the report still
-      // shows each result; the block fails because of the type error.
-      out = await new Deno.Command(Deno.execPath(), {
-        args: [
-          "run",
-          "--no-check",
-          "--quiet",
-          "--no-prompt",
-          ...opts.denoFlags,
-          file,
-        ],
-        cwd: opts.cwd,
-        env: { NO_COLOR: "1" },
-        stdin: "null",
-        signal: AbortSignal.timeout(opts.timeoutMs),
-      }).output().catch(() => out);
-    }
-    const tidy = (s: string) => tidyOutput(s, file, job, opts.cwd);
-    let stderr = tidy(
-      out.code === firstCode && decoder.decode(out.stderr) === firstStderr
-        ? firstStderr
-        : firstStderr + decoder.decode(out.stderr),
-    );
-    if (timedOut) stderr += `\ntimed out after ${opts.timeoutMs} ms`;
-    return {
-      id: job.id,
-      code: timedOut ? 124 : firstCode,
-      stdout: tidy(decoder.decode(out.stdout)),
-      stderr,
-      durationMs: performance.now() - start,
-    };
-  } finally {
-    await Deno.remove(file).catch(() => {});
-  }
+  const { file, result: r } = await runProgram(opts.runner, job);
+  const tidy = (s: string) => tidyOutput(s, file, job, opts.cwd);
+  let stderr = tidy(r.stderr);
+  if (r.timedOut) stderr += `\ntimed out after ${opts.timeoutMs} ms`;
+  return {
+    id: job.id,
+    code: r.timedOut ? 124 : r.code,
+    stdout: tidy(r.stdout),
+    stderr,
+    durationMs: performance.now() - start,
+  };
 }
 
 // deno-lint-ignore no-control-regex
 const ANSI = /\x1b\[[0-9;]*m/g;
 const DENO_HINT = /^[ \t]*(info|hint): .*\n?/gm;
+/** Node's footer and the frames of its internals. */
+const NODE_NOISE = /^Node\.js v\d.*\n?|^[ \t]+at .*\(?node:internal\/.*\n?/gm;
 
 /**
- * Makes Deno's messages about a generated program point at the
- * documentation: `file:///dir/.testscript-1-job3.ts:5:7` becomes
- * `math.ts:42:7`.
+ * Makes the messages about a generated program point at the documentation:
+ * `file:///dir/.testscript-1-job3.ts:5:7` (Deno, Node.js) and
+ * `.testscript-1-job3.mts(5,7)` (tsc) become `math.ts:42:7`.
  */
 function tidyOutput(s: string, file: string, job: Job, cwd: string): string {
   const shown = relative(cwd, job.file);
   const escaped = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const name = basename(file);
   const loc = new RegExp(
-    `(?:file://)?(?:${escaped(encodeURI(file))}|${
-      escaped(file)
-    })(?::(\\d+)(?::(\\d+))?)?`,
+    `(?:file://)?(?:${escaped(encodeURI(file))}|${escaped(file)}|${
+      escaped(name)
+    })(?::(\\d+)(?::(\\d+))?|\\((\\d+),(\\d+)\\))?`,
     "g",
   );
-  return s.replace(ANSI, "").replace(DENO_HINT, "").replace(
-    loc,
-    (_, line?: string, col?: string) => {
+  return s.replace(ANSI, "").replace(DENO_HINT, "").replace(NODE_NOISE, "")
+    .replace(loc, (
+      _,
+      colonLine?: string,
+      colonCol?: string,
+      tscLine?: string,
+      tscCol?: string,
+    ) => {
+      const line = colonLine ?? tscLine;
+      const col = colonCol ?? tscCol;
       if (line === undefined) return shown;
       const src = job.lines?.[Number(line) - 1];
       if (!src) return `${shown}:${job.line} (generated line ${line})`;
       return col === undefined ? `${shown}:${src}` : `${shown}:${src}:${col}`;
-    },
-  );
+    });
 }
 
 /** Returns `p` relative to `root` when it is inside it. */

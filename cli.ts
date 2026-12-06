@@ -2,24 +2,32 @@
  * Command line interface of testscript.
  *
  * ```sh
- * deno run -A jsr:@a-skua/testscript/cli [options] [paths...] [-- deno run flags]
+ * deno run -A jsr:@a-skua/testscript/cli [options] [paths...] [-- runtime flags]
+ * node cli.ts [options] [paths...] [-- runtime flags]
  * ```
  *
  * @module
  */
 
-import { relative, resolvePath, testscript } from "./mod.ts";
+import { realpathSync } from "node:fs";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
+import { relative, resolvePath, type Runtime, testscript } from "./mod.ts";
 
 const USAGE =
   `testscript - run the code blocks of your JSDoc and write the docs with the results
 
 Usage:
-  testscript [options] [paths...] [-- flags for each "deno run"]
+  testscript [options] [paths...] [-- flags for each "deno run" / "node"]
 
 Paths are files or directories (default: the current directory).
 
 Options:
   -o, --output <file>   report to write (default: test.html)
+  -r, --runtime <name>  deno or node (default: the runtime running testscript)
+      --no-check        do not type check TypeScript examples
+      --tsc <path>      tsc to type check with under node
+                        (default: node_modules/.bin/tsc, then tsc on PATH)
   -j, --jobs <n>        examples to run at the same time
       --timeout <ms>    time limit of one example (default: 60000)
       --title <text>    title of the report
@@ -27,7 +35,7 @@ Options:
   -h, --help            show this help
 
 Example:
-  testscript src -- --allow-read   # examples may read files
+  testscript src -- --allow-read   # examples may read files (deno)
 `;
 
 interface Args {
@@ -37,7 +45,10 @@ interface Args {
   timeoutMs?: number;
   title?: string;
   quiet: boolean;
-  denoFlags: string[];
+  runtime?: Runtime;
+  check: boolean;
+  tsc?: string;
+  runtimeFlags: string[];
   help: boolean;
 }
 
@@ -47,7 +58,8 @@ export function parseArgs(argv: string[]): Args {
     paths: [],
     output: "test.html",
     quiet: false,
-    denoFlags: [],
+    check: true,
+    runtimeFlags: [],
     help: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -66,7 +78,7 @@ export function parseArgs(argv: string[]): Args {
     };
     switch (a) {
       case "--":
-        args.denoFlags = argv.slice(i + 1);
+        args.runtimeFlags = argv.slice(i + 1);
         return args;
       case "-o":
       case "--output":
@@ -75,6 +87,21 @@ export function parseArgs(argv: string[]): Args {
       case "-j":
       case "--jobs":
         args.jobs = number();
+        break;
+      case "-r":
+      case "--runtime": {
+        const v = value();
+        if (v !== "deno" && v !== "node") {
+          throw new Error(`${a} must be deno or node`);
+        }
+        args.runtime = v;
+        break;
+      }
+      case "--no-check":
+        args.check = false;
+        break;
+      case "--tsc":
+        args.tsc = value();
         break;
       case "--timeout":
         args.timeoutMs = number();
@@ -100,10 +127,34 @@ export function parseArgs(argv: string[]): Args {
   return args;
 }
 
-const tty = Deno.stdout.isTerminal() && !Deno.env.get("NO_COLOR");
+const tty = process.stdout.isTTY === true && !process.env.NO_COLOR;
 const color = (code: number) => (s: string) =>
   tty ? `\x1b[${code}m${s}\x1b[0m` : s;
 const green = color(32), red = color(31), dim = color(2), bold = color(1);
+
+function run(args: Args) {
+  const cwd = resolvePath("/", process.cwd());
+  return testscript({
+    paths: args.paths,
+    output: args.output,
+    runtime: args.runtime,
+    runtimeFlags: args.runtimeFlags,
+    check: args.check,
+    tsc: args.tsc,
+    concurrency: args.jobs,
+    timeoutMs: args.timeoutMs,
+    title: args.title,
+    onResult: args.quiet ? undefined : (job, res) => {
+      const where = relative(cwd, job.file);
+      const mark = res.code === 0 ? green("ok  ") : red("FAIL");
+      console.log(
+        `${mark} ${where}:${job.line} ${
+          dim(`(${job.kind}, ${res.durationMs.toFixed(0)} ms)`)
+        }`,
+      );
+    },
+  });
+}
 
 async function main(argv: string[]): Promise<number> {
   let args: Args;
@@ -118,23 +169,15 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
 
-  const report = await testscript({
-    paths: args.paths,
-    output: args.output,
-    denoFlags: args.denoFlags,
-    concurrency: args.jobs,
-    timeoutMs: args.timeoutMs,
-    title: args.title,
-    onResult: args.quiet ? undefined : (job, res) => {
-      const where = relative(resolvePath("/", Deno.cwd()), job.file);
-      const mark = res.code === 0 ? green("ok  ") : red("FAIL");
-      console.log(
-        `${mark} ${where}:${job.line} ${
-          dim(`(${job.kind}, ${res.durationMs.toFixed(0)} ms)`)
-        }`,
-      );
-    },
-  });
+  let report;
+  try {
+    report = await run(args);
+  } catch (e) {
+    // Expected problems (e.g. no tsc) need no stack trace.
+    if (!(e instanceof Error && e.message.startsWith("testscript:"))) throw e;
+    console.error(e.message);
+    return 2;
+  }
 
   const { summary: s, failures } = report;
   if (failures.length > 0) {
@@ -157,6 +200,19 @@ async function main(argv: string[]): Promise<number> {
   return s.failed > 0 ? 1 : 0;
 }
 
-if (import.meta.main) {
-  Deno.exit(await main(Deno.args));
+/** Whether this module is the program's entry point, under Deno or Node.js. */
+function isMain(): boolean {
+  const main = (import.meta as { main?: boolean }).main;
+  if (typeof main === "boolean") return main;
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
+}
+
+if (isMain()) {
+  process.exit(await main(process.argv.slice(2)));
 }

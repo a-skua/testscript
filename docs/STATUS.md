@@ -8,6 +8,8 @@
 | --- | --- |
 | Go | 1.27.3 (darwin/arm64) |
 | Deno | 2.9.8（同梱 TypeScript 6.0.3） |
+| Node.js | 24.0.1（Node.js 対応の確認時。Deno は 2.8.2） |
+| tsc (npm `typescript`) | 7.0.2 / 5.9.3（Node.js 対応の確認時） |
 | typescript-go | v0.0.0-20260820064610-89d5d5b2849a |
 | goldmark | v1.8.7 |
 
@@ -71,7 +73,17 @@ export function add(a: number, b: number): number {
 deno run -A cli.ts -o /tmp/fail.html path/to/that/dir
 ```
 
-### 4. JSR 経由を想定した確認（任意）
+### 4. Node.js で確認する（Node.js 22.18+ と TypeScript 5.0+ が必要）
+
+```sh
+npm i -D typescript      # tsc がない場合（PATH に新しい tsc があれば不要）
+deno task test:node      # example/ を Node.js で実行
+TESTSCRIPT_TSC=./node_modules/.bin/tsc deno test -A   # Node.js 向けテストも含めて実行
+```
+
+期待する結果は 1. と同じ（`10 passed | 0 failed | 1 ignored; test cases: 17 passed`）。
+
+### 5. JSR 経由を想定した確認（任意）
 
 リポジトリのルートを HTTP で配信して、リモート URL から実行します。2026-12-06 時点の macOS では動作を確認済みです。
 
@@ -87,6 +99,9 @@ deno run -A --reload=http://127.0.0.1:8766 http://127.0.0.1:8766/cli.ts -o /tmp/
 - [ ] **Windows / Linux での動作**: パスの扱い（`resolvePath`）は POSIX しか確認していません。
 - [ ] **サードパーティのライセンス表記**: Wasm には typescript-go (Apache-2.0)、goldmark (MIT)、Go ランタイム (BSD) が入っています。JSR に公開する前に、`THIRD_PARTY_NOTICES` などを同梱するか決めること。
 - [ ] **型チェックに TS7 を使うか**: 今は Deno 同梱の TypeScript で型チェックしていて、TS7 は解析にしか使っていません。
+- [ ] **Node.js から JSR パッケージとして使う**: `npx jsr add` で入れた場合に、Wasm (`lib/testscript.wasm.gz`) が npm 互換パッケージに含まれて読めるかは未確認です。CLI を npm の bin として配る方法も未決定です（今は clone して `node cli.ts`）。
+- [ ] **Node.js の古いバージョン**: 確認したのは 24.0.1 のみ。22.18+ / 23.6+ で動く想定（type stripping が既定で有効になったバージョン）ですが未確認です。
+- [ ] **Node.js でのサンドボックス**: 例は権限の制限なしで実行されます。`--permission` を既定にするかは未決定です。
 - [ ] **`main` へのマージ**: `feat/mvp` はまだマージしていません。
 - [ ] **Go モジュールとしての利用は想定外**: `tsshim` を `replace` で参照しているので、`go install github.com/a-skua/testscript/...@latest` は失敗します。配布は JSR（Wasm 同梱）だけの想定です。pkg.go.dev に `tsshim` が載らないことは確認済み（proxy は 404）。
 

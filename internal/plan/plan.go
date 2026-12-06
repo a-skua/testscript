@@ -1,6 +1,6 @@
 // Package plan turns documented modules into jobs: standalone programs the
-// host runs (with Deno) next to the documented file. Each runnable code block
-// becomes one job.
+// host runs (with Deno or Node.js) next to the documented file. Each
+// runnable code block becomes one job.
 package plan
 
 import (
@@ -79,7 +79,8 @@ type Block struct {
 	Error string `json:"error,omitempty"`
 }
 
-// Job is a program for the host to run with `deno run --check`.
+// Job is a program for the host to run with `deno run --check`, or with
+// `node` after type checking it with tsc. The program works under both.
 type Job struct {
 	ID string `json:"id"`
 	// Dir is the directory to write the program to (the documented file's
@@ -295,8 +296,14 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 	return b.String(), lines
 }
 
-// casesHarness runs the cases of a test block and prints the results.
+// casesHarness runs the cases of a test block and prints the results. It
+// runs under Deno and Node.js and needs no type definitions of either.
 const casesHarness = `
+type __TestscriptInspect = (v: unknown, options: Record<string, unknown>) => string;
+const __testscript_host = globalThis as unknown as {
+  Deno?: { inspect: __TestscriptInspect; exitCode: number };
+  process?: { exitCode?: number };
+};
 type __TestscriptCase = { line: number; throws: boolean; run: () => unknown; expected: () => unknown };
 
 function __testscript_equal(a: unknown, b: unknown, seen = new Map<object, object>()): boolean {
@@ -328,11 +335,22 @@ function __testscript_equal(a: unknown, b: unknown, seen = new Map<object, objec
   return true;
 }
 
+let __testscript_inspect: __TestscriptInspect;
+
 function __testscript_show(v: unknown): string {
-  return Deno.inspect(v, { depth: 8, colors: false, strAbbreviateSize: 1000, iterableLimit: 200 });
+  return __testscript_inspect(v, __testscript_host.Deno
+    ? { depth: 8, colors: false, strAbbreviateSize: 1000, iterableLimit: 200 }
+    : { depth: 8, colors: false, maxStringLength: 1000, maxArrayLength: 200 });
 }
 
 async function __testscript_run(cases: __TestscriptCase[]): Promise<void> {
+  if (__testscript_host.Deno) {
+    __testscript_inspect = __testscript_host.Deno.inspect;
+  } else {
+    // A variable specifier keeps type checkers from needing @types/node.
+    const util = "node:util";
+    __testscript_inspect = (await import(util)).inspect;
+  }
   const results = [];
   for (const c of cases) {
     const r: { line: number; pass: boolean; actual?: string; error?: string } = { line: c.line, pass: false };
@@ -358,7 +376,10 @@ async function __testscript_run(cases: __TestscriptCase[]): Promise<void> {
     }
     results.push(r);
   }
-  if (results.some((r) => !r.pass)) Deno.exitCode = 1;
+  if (results.some((r) => !r.pass)) {
+    if (__testscript_host.Deno) __testscript_host.Deno.exitCode = 1;
+    else if (__testscript_host.process) __testscript_host.process.exitCode = 1;
+  }
   console.log(` + "`" + `\x00testscript:result:${JSON.stringify(results)}` + "`" + `);
 }
 

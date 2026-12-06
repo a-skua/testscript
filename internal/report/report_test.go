@@ -42,3 +42,18 @@ func TestRender(t *testing.T) {
 		t.Error("HTML contains the result marker")
 	}
 }
+
+func TestFirstLine(t *testing.T) {
+	for _, tt := range []struct{ name, stderr, want string }{
+		{"deno", "Check file:///w/x.ts\nerror: Uncaught Error: boom\n    at x.ts:1:7\n", "error: Uncaught Error: boom"},
+		{"deno uncaught", "error: Uncaught (in promise) Error: boom\nthrow new Error(\"boom\");\n      ^\n    at math.ts:12:7\n", "error: Uncaught (in promise) Error: boom"},
+		{"deno type error", "TS2322 [ERROR]: Type 'number' is not assignable to type 'string'.\nconst n: string = add(1, 2);\n      ^\n    at math.ts:8:7\n", "TS2322 [ERROR]: Type 'number' is not assignable to type 'string'."},
+		{"node", "math.ts:12\nthrow new Error(\"boom\");\n      ^\n\nError: boom\n    at math.ts:12:7\n", "Error: boom"},
+		{"tsc", "math.ts:8:7: error TS2322: Type 'number' is not assignable to type 'string'.\n", "math.ts:8:7: error TS2322: Type 'number' is not assignable to type 'string'."},
+		{"empty", "\n", "exited with code 3"},
+	} {
+		if got := firstLine(tt.stderr, "exited with code %d", 3); got != tt.want {
+			t.Errorf("%s: firstLine() = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
