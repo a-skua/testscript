@@ -4,6 +4,7 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
 枚の HTML (`test.html`) にまとめて出力する**ツールです。
 
 - 構想: [docs/DRAFT.md](docs/DRAFT.md)
+- 確定している仕様: [docs/SPEC.md](docs/SPEC.md)
 - 現状と動作確認の手順: [docs/STATUS.md](docs/STATUS.md)
 
 ```sh
