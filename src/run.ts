@@ -83,14 +83,121 @@ export interface RunnerOptions {
   tsc?: string;
 }
 
+/** A job's program, written to `file`. */
+export interface Program {
+  job: Job;
+  file: string;
+}
+
+/**
+ * The type errors of each program checked at once, by file: `""` when it has
+ * none. A program that is not in the map is type checked when it runs.
+ */
+export type TypeErrors = Map<string, string>;
+
 /** Runs one job's program, already written to `file`. */
 export interface Runner {
   /** The runtime (and type checker) as shown in the report. */
   description: string;
   /** The extension the program should be written with. */
   ext(jobExt: string): string;
-  run(job: Job, file: string): Promise<ExecResult>;
+  /**
+   * Type checks every program at once, which is much faster than checking
+   * each one when it runs. Programs whose errors cannot be told apart (e.g.
+   * an error in the documented file itself) are left out of the result.
+   */
+  check(programs: Program[], concurrency: number): Promise<TypeErrors>;
+  /**
+   * Runs a program. `typeErrors` comes from {@link Runner.check}; when it is
+   * `undefined`, the program is type checked here.
+   */
+  run(job: Job, file: string, typeErrors?: string): Promise<ExecResult>;
 }
+
+/**
+ * Like a type checking run: a snippet with type errors does not run, while
+ * cases still run so that the report shows each result. Either way the job
+ * fails.
+ */
+async function runChecked(
+  job: Job,
+  typeErrors: string,
+  run: () => Promise<ExecResult>,
+): Promise<ExecResult> {
+  if (typeErrors && job.kind === "snippet") {
+    return { code: 1, stdout: "", stderr: typeErrors, timedOut: false };
+  }
+  const res = await run();
+  if (!typeErrors) return res;
+  return { ...res, code: res.code || 1, stderr: typeErrors + res.stderr };
+}
+
+function basename(p: string): string {
+  return p.slice(p.lastIndexOf("/") + 1);
+}
+
+/** How a type checker prints its errors. */
+interface ErrorFormat {
+  /** Matches the first line of an error. */
+  start: RegExp;
+  /** Matches lines that belong to no error, e.g. the count of errors. */
+  ignore: RegExp;
+  /** Whether a line after the first one is still part of the error. */
+  continues(line: string): boolean;
+  /** Where the error is: the path of the file. */
+  locate(lines: string[]): string | undefined;
+}
+
+/**
+ * Splits a type checker's output into errors and gives each to the program
+ * it is in. Returns `undefined` when some output cannot be given to one of
+ * the programs.
+ */
+function attribute(
+  output: string,
+  files: string[],
+  format: ErrorFormat,
+): TypeErrors | undefined {
+  const errors: string[][] = [];
+  for (const line of output.replace(ANSI, "").split("\n")) {
+    if (format.start.test(line)) errors.push([line]);
+    else if (format.ignore.test(line)) continue;
+    else if (errors.length > 0 && format.continues(line)) {
+      errors[errors.length - 1].push(line);
+    } else return undefined;
+  }
+  // Generated programs have unique names, whatever the path looks like.
+  const byName = new Map(files.map((f) => [basename(f), f]));
+  const found = new Map<string, string[]>();
+  for (const lines of errors) {
+    const where = format.locate(lines);
+    const file = where === undefined ? undefined : byName.get(basename(where));
+    if (file === undefined) return undefined;
+    while (lines.at(-1) === "") lines.pop();
+    found.set(file, [...found.get(file) ?? [], lines.join("\n")]);
+  }
+  if (found.size === 0) return undefined;
+  return new Map(files.map((f) => [f, found.get(f)?.join("\n\n") ?? ""]));
+}
+
+/**
+ * Gives each error in the output of `deno check` or tsc to the program it is
+ * in, or returns `undefined` when some output is not an error in a program.
+ */
+export function parseTypeErrors(
+  runtime: Runtime,
+  output: string,
+  files: string[],
+): TypeErrors | undefined {
+  return attribute(
+    output,
+    files,
+    runtime === "deno" ? DENO_ERRORS : TSC_ERRORS,
+  );
+}
+
+// deno-lint-ignore no-control-regex
+const ANSI = /\x1b\[[0-9;]*m/g;
 
 /** Prefix of the line on which a `cases` program prints its results. */
 export const RESULT_MARKER = "\x00testscript:result:";
@@ -121,6 +228,26 @@ async function firstLines(cmd: string, args: string[], cwd: string) {
 
 const DENO_TYPE_ERROR = /TS\d+ \[ERROR\]|Type checking failed/;
 
+/** Permission flags, which `deno run` takes but `deno check` does not. */
+const DENO_PERMISSION_FLAG =
+  /^(--(allow|deny)-[a-z-]+|-[ARWNES]|--permission-set|-P|--no-prompt)(=.*)?$/;
+
+/**
+ * `deno check` errors: `TS2322 [ERROR]: …`, the source line (not indented),
+ * a marker and the location, `    at file:///…/x.ts:2:7`.
+ */
+const DENO_ERRORS: ErrorFormat = {
+  start: /^TS\d+ \[ERROR\]: /,
+  ignore: /^$|^Found \d+ errors?\.$|^error: Type checking failed\.$/,
+  // Any other error (a module not found, …) is not a type error.
+  continues: (line) => !line.startsWith("error: "),
+  locate(lines) {
+    const at = lines.find((l) => /^\s+at file:\/\//.test(l));
+    const url = at?.trim().slice(3).replace(/:\d+:\d+$/, "");
+    return url && decodeURIComponent(new URL(url).pathname);
+  },
+};
+
 async function denoRunner(opts: RunnerOptions): Promise<Runner> {
   const deno = executable("deno");
   const host = (globalThis as {
@@ -149,11 +276,39 @@ async function denoRunner(opts: RunnerOptions): Promise<Runner> {
     ...opts.flags,
     file,
   ];
+  const checkFlags = opts.flags.filter((f) => !DENO_PERMISSION_FLAG.test(f));
   return {
     description,
     ext: (ext) => ext,
-    async run(job, file) {
+    async check(programs) {
+      if (!opts.check || programs.length === 0) return new Map();
+      const files = programs.map((p) => p.file);
+      // Like `deno run`, `deno check` finds the config from the cwd.
+      const res = await exec(deno, [
+        "check",
+        "--quiet",
+        ...checkFlags,
+        ...files,
+      ], {
+        cwd: opts.cwd,
+        // At most as long as checking them one by one may take.
+        timeoutMs: opts.timeoutMs * programs.length,
+      });
+      if (res.timedOut) return new Map();
+      if (res.code === 0) return new Map(files.map((f) => [f, ""]));
+      // Errors outside the programs, unknown flags and so on: check each
+      // program when it runs, which reports them like before.
+      return attribute(res.stderr, files, DENO_ERRORS) ?? new Map();
+    },
+    async run(job, file, typeErrors) {
       const run = { cwd: opts.cwd, timeoutMs: opts.timeoutMs };
+      if (typeErrors !== undefined) {
+        return await runChecked(
+          job,
+          typeErrors && `${typeErrors}\n\nerror: Type checking failed.\n`,
+          () => exec(deno, args(false, file), run),
+        );
+      }
       const first = await exec(deno, args(opts.check, file), run);
       if (
         job.kind === "cases" && opts.check && !first.timedOut &&
@@ -258,13 +413,19 @@ async function nodeRunner(
   ];
 
   /**
-   * Type checks `file` with a temporary tsconfig.json that extends the
-   * project's, so its `types`, `lib` and so on apply to the examples too.
+   * Type checks `files` (in `dir`) with a temporary tsconfig.json that
+   * extends the project's, so its `types`, `lib` and so on apply to the
+   * examples too. `configFile` is where to write it.
    */
-  const check = async (tsc: Tsc, job: Job, file: string) => {
-    const name = file.slice(file.lastIndexOf("/") + 1);
-    const base = await findUp(job.dir, "tsconfig.json");
-    const types = !base && await findUp(job.dir, "node_modules/@types/node");
+  const check = async (
+    tsc: Tsc,
+    dir: string,
+    files: string[],
+    configFile: string,
+    timeoutMs: number,
+  ) => {
+    const base = await findUp(dir, "tsconfig.json");
+    const types = !base && await findUp(dir, "node_modules/@types/node");
     const config = {
       ...(base ? { extends: base } : {}),
       compilerOptions: {
@@ -273,63 +434,99 @@ async function nodeRunner(
         ...FORCED_OPTIONS,
       },
       include: [],
-      files: [name],
+      files: files.map(basename),
     };
-    const configFile = `${file}.tsconfig.json`;
     await writeFile(configFile, JSON.stringify(config));
     try {
-      return await exec(tsc.cmd, [
-        "-p",
-        configFile.slice(configFile.lastIndexOf("/") + 1),
-        "--pretty",
-        "false",
-      ], { cwd: job.dir, timeoutMs: opts.timeoutMs });
+      return await exec(
+        tsc.cmd,
+        ["-p", basename(configFile), "--pretty", "false"],
+        { cwd: dir, timeoutMs },
+      );
     } finally {
       await rm(configFile, { force: true });
     }
   };
+  const isTS = (file: string) => TS_EXT.has(file.slice(file.lastIndexOf(".")));
+  const run = (file: string) =>
+    exec(node, nodeArgs(file), { cwd: opts.cwd, timeoutMs: opts.timeoutMs });
 
   return {
     description,
     // .mts/.mjs are modules whatever the package.json "type" says.
     ext: (ext) => ext === ".ts" ? ".mts" : ext === ".js" ? ".mjs" : ext,
-    async run(job, file) {
-      let typeErrors = "";
-      if (tsc && TS_EXT.has(file.slice(file.lastIndexOf(".")))) {
-        const res = await check(tsc, job, file);
-        if (res.timedOut) return res;
-        if (res.code !== 0) {
-          typeErrors = res.stdout + res.stderr;
-          // Like `deno run --check`, a snippet with type errors does not
-          // run. Cases still run so that the report shows each result.
-          if (job.kind === "snippet") {
-            return { ...res, stdout: "", stderr: typeErrors };
-          }
-        }
+    async check(programs, concurrency) {
+      const errors: TypeErrors = new Map();
+      if (!tsc) return errors;
+      // One tsc per directory: each directory gets the same tsconfig.json
+      // (and the same place for it) as when its programs are checked alone.
+      const groups = new Map<string, string[]>();
+      for (const { job, file } of programs) {
+        if (!isTS(file)) continue;
+        groups.set(job.dir, [...groups.get(job.dir) ?? [], file]);
       }
-      const res = await exec(node, nodeArgs(file), {
-        cwd: opts.cwd,
-        timeoutMs: opts.timeoutMs,
-      });
-      if (!typeErrors) return res;
-      return { ...res, code: res.code || 1, stderr: typeErrors + res.stderr };
+      const queue = [...groups].map(([dir, files], i) => ({ dir, files, i }));
+      const worker = async () => {
+        for (let g = queue.shift(); g; g = queue.shift()) {
+          const configFile =
+            `${g.dir}/.testscript-${process.pid}-check${g.i}.tsconfig.json`;
+          const res = await check(
+            tsc,
+            g.dir,
+            g.files,
+            configFile,
+            opts.timeoutMs * g.files.length,
+          );
+          if (res.timedOut) continue;
+          const found = res.code === 0
+            ? new Map(g.files.map((f) => [f, ""]))
+            : attribute(res.stdout + res.stderr, g.files, TSC_ERRORS);
+          for (const [f, e] of found ?? []) errors.set(f, e && `${e}\n`);
+        }
+      };
+      await Promise.all(Array.from({ length: concurrency }, worker));
+      return errors;
+    },
+    async run(job, file, typeErrors) {
+      if (typeErrors === undefined && tsc && isTS(file)) {
+        const res = await check(
+          tsc,
+          job.dir,
+          [file],
+          `${file}.tsconfig.json`,
+          opts.timeoutMs,
+        );
+        if (res.timedOut) return res;
+        typeErrors = res.code === 0 ? "" : res.stdout + res.stderr;
+      }
+      return await runChecked(job, typeErrors ?? "", () => run(file));
     },
   };
 }
 
-/** Writes a job's program, runs it and removes it. */
-export async function runProgram(
+/** tsc errors: `x.mts(2,7): error TS2322: …` and indented lines after it. */
+const TSC_START = /^(\S.*?)\(\d+,\d+\): error TS\d+: /;
+const TSC_ERRORS: ErrorFormat = {
+  start: TSC_START,
+  ignore: /^$/,
+  continues: (line) => /^\s/.test(line),
+  locate: (lines) => lines[0].match(TSC_START)?.[1],
+};
+
+/** Writes a job's program. */
+export async function writeProgram(
   runner: Runner,
   job: Job,
-): Promise<{ file: string; result: ExecResult }> {
+): Promise<Program> {
   // The program sits next to the documented file so that relative imports
   // (and the import of the file itself) resolve like they would there.
   const name = `.testscript-${process.pid}-${job.id}${runner.ext(job.ext)}`;
   const file = `${job.dir}/${name}`;
   await writeFile(file, job.code);
-  try {
-    return { file, result: await runner.run(job, file) };
-  } finally {
-    await rm(file, { force: true });
-  }
+  return { job, file };
+}
+
+/** Removes a program written by {@link writeProgram}. */
+export async function removeProgram(program: Program): Promise<void> {
+  await rm(program.file, { force: true });
 }

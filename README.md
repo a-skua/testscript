@@ -192,7 +192,7 @@ node node_modules/@a-skua/testscript/cli.js src
   を使います（`--tsc` で指定可能）。tsc
   がない、または古い場合はエラーで止まります。型チェックしないなら `--no-check`
   を付けてください。
-  - 例ごとに一時的な tsconfig.json を作り、プロジェクトの最寄りの
+  - ディレクトリごとに一時的な tsconfig.json を作り、プロジェクトの最寄りの
     `tsconfig.json` を `extends` します。なので `types` / `lib` / `strict`
     などはプロジェクトの設定に従います。tsconfig.json がない場合は `strict` +
     `esnext` + `moduleResolution: bundler` を使い、`@types/node` があれば
@@ -247,6 +247,12 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
   実行用ファイルはドキュメント対象ファイルと同じディレクトリに
   `.testscript-<pid>-<job>.ts` として一時的に書き、終了後に削除します（相対
   import をそのまま解決させるため）。
+- **型チェックはまとめて 1 回**: 全ジョブのプログラムを書き出してから、deno では
+  `deno check` を 1 回、node ではディレクトリごとに `tsc` を 1
+  回実行し、各ジョブは型チェックなしで実行します。エラーは生成ファイルごとに
+  振り分けます。振り分けられない出力（ドキュメント対象のファイル自体の型エラー、
+  `deno check` が受け付けない `--` 以降のフラグなど）があったときは、従来どおり
+  各ジョブの実行時に型チェックします。
 
 ## 開発
 
@@ -280,8 +286,10 @@ TESTSCRIPT_TSC=path/to/node_modules/.bin/tsc deno task check
 - `export * from "..."` で再エクスポートされた名前は自動 import されません。
 - `test` ブロックはインスタンスメソッド・非 export
   関数に使えません（エラーとして報告）。
-- 1 コードブロック = 1 `deno run`（node では `tsc` + `node` の 2 つ）
-  プロセスなので、例が多いと起動コストがかかります。
+- 1 コードブロック = 1 `deno run` / `node`
+  プロセスなので、例が多いと起動コストがかかります（型チェックはまとめて行います）。
+- 型チェックをまとめて行うので、`declare global`
+  のようなグローバルな宣言はほかの例にも見えます。
 - Windows のパスは未検証です。
 - Go モジュールとしての利用（`go install` など）は想定していません（`tsshim` を
   `replace` で参照しているため）。配布は JSR のみです。

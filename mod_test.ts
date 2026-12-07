@@ -8,6 +8,7 @@ import {
   assertThrows,
 } from "@std/assert";
 import { parseArgs } from "./cli.ts";
+import { parseTypeErrors } from "./src/run.ts";
 import { relative, resolvePath, type Runtime, testscript } from "./mod.ts";
 
 /** Whether `cmd --version` runs, and its output. */
@@ -63,6 +64,70 @@ Deno.test("parseArgs", () => {
     Error,
     "--runtime must be deno or node",
   );
+});
+
+Deno.test("parseTypeErrors gives each type error to its program", () => {
+  const a = "/w/.testscript-1-job1.ts", b = "/w/.testscript-1-job2.ts";
+  const c = "/w/.testscript-1-job3.ts";
+  // As `deno check` prints them: the source line is not indented.
+  const deno = [
+    "TS2322 [ERROR]: Type 'number' is not assignable to type 'string'.",
+    "const s: string = one();",
+    "      ~",
+    `    at file://${a}:2:7`,
+    "",
+    "TS2345 [ERROR]: Argument of type 'string' is not assignable.",
+    '  { run: () => f("1") },',
+    "                 ~~~",
+    `    at file://${b}:5:18`,
+    "",
+    "TS2322 [ERROR]: Type 'string' is not assignable to type 'number'.",
+    'const t: number = "x";',
+    "      ~",
+    `    at file://${a}:3:7`,
+    "",
+    "Found 3 errors.",
+    "",
+    "error: Type checking failed.",
+    "",
+  ].join("\n");
+  const got = parseTypeErrors("deno", deno, [a, b, c])!;
+  assertEquals([...got.keys()], [a, b, c]);
+  assertStringIncludes(got.get(a)!, "const s: string = one();");
+  assertStringIncludes(got.get(a)!, `${a}:3:7`);
+  assertMatch(got.get(b)!, /^TS2345 .*\n.*\n.*\n.*:5:18$/);
+  assertEquals(got.get(c), "");
+
+  const tsc = [
+    ".testscript-1-job1.mts(2,7): error TS2322: Type 'number' is not assignable to type 'string'.",
+    "  Some elaboration.",
+    "sub/.testscript-1-job3.mts(1,1): error TS2304: Cannot find name 'x'.",
+    "",
+  ].join("\n");
+  const m = [a, b, c].map((f) => f.replace(/\.ts$/, ".mts"));
+  const nodeGot = parseTypeErrors("node", tsc, m)!;
+  assertEquals(nodeGot.get(m[0]), tsc.split("\n").slice(0, 2).join("\n"));
+  assertEquals(nodeGot.get(m[1]), "");
+  assertStringIncludes(nodeGot.get(m[2])!, "TS2304");
+});
+
+Deno.test("parseTypeErrors gives up on output it cannot attribute", () => {
+  const a = "/w/.testscript-1-job1.ts";
+  for (
+    const [runtime, out] of [
+      // An error in the documented file, not in a program.
+      ["deno", "TS2322 [ERROR]: x\nconst a = 1;\n    at file:///w/m.ts:1:7\n"],
+      // Not a type error.
+      ["deno", "error: unexpected argument '--inspect' found\n"],
+      ["deno", 'error: Module not found "file:///w/x.ts".\n'],
+      ["node", "m.ts(1,7): error TS2322: x\n"],
+      ["node", "error TS5083: Cannot read file '/w/tsconfig.json'.\n"],
+      // Failed without saying why.
+      ["deno", ""],
+    ] as const
+  ) {
+    assertEquals(parseTypeErrors(runtime, out, [a]), undefined, out);
+  }
 });
 
 for (const runtime of runtimes) {

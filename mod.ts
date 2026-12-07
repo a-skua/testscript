@@ -27,9 +27,11 @@ import process from "node:process";
 import {
   createRunner,
   hostRuntime,
+  type Program,
+  removeProgram,
   type Runner,
-  runProgram,
   type Runtime,
+  writeProgram,
 } from "./src/run.ts";
 import {
   type Failure,
@@ -205,21 +207,39 @@ interface RunOptions {
 
 async function runJobs(jobs: Job[], opts: RunOptions): Promise<JobResult[]> {
   const results: JobResult[] = new Array(jobs.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < jobs.length) {
-      const i = next++;
-      results[i] = await runJob(jobs[i], opts);
-      opts.onResult?.(jobs[i], results[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: opts.concurrency }, worker));
+  const written = await Promise.allSettled(
+    jobs.map((job) => writeProgram(opts.runner, job)),
+  );
+  const programs = written.flatMap((w) =>
+    w.status === "fulfilled" ? [w.value] : []
+  );
+  try {
+    for (const w of written) if (w.status === "rejected") throw w.reason;
+    // Type check every program at once, then run them without checking.
+    const typeErrors = await opts.runner.check(programs, opts.concurrency);
+    let next = 0;
+    const worker = async () => {
+      while (next < programs.length) {
+        const i = next++;
+        const p = programs[i];
+        results[i] = await runJob(p, typeErrors.get(p.file), opts);
+        opts.onResult?.(p.job, results[i]);
+      }
+    };
+    await Promise.all(Array.from({ length: opts.concurrency }, worker));
+  } finally {
+    await Promise.all(programs.map(removeProgram));
+  }
   return results;
 }
 
-async function runJob(job: Job, opts: RunOptions): Promise<JobResult> {
+async function runJob(
+  { job, file }: Program,
+  typeErrors: string | undefined,
+  opts: RunOptions,
+): Promise<JobResult> {
   const start = performance.now();
-  const { file, result: r } = await runProgram(opts.runner, job);
+  const r = await opts.runner.run(job, file, typeErrors);
   const tidy = (s: string) => tidyOutput(s, file, job, opts.cwd);
   let stderr = tidy(r.stderr);
   if (r.timedOut) stderr += `\ntimed out after ${opts.timeoutMs} ms`;
