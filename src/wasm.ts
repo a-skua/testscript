@@ -38,6 +38,8 @@ export interface Job {
 export interface Plan {
   files: unknown[];
   jobs: Job[];
+  /** The module that `cases` jobs import as `HARNESS_SPECIFIER`. */
+  harness: string;
 }
 
 /** The outcome of running one job. */

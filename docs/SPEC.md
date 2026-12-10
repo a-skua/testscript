@@ -2,7 +2,7 @@
 
 確定している仕様とアーキテクチャをまとめたもの。構想は [DRAFT.md](DRAFT.md) を参照。
 
-- 対象バージョン: `0.1.1`
+- 対象バージョン: `0.1.2`
 - この文書に書いていないこと・「未決定」と書いたことは仕様ではない
 
 ## 1. 目的
@@ -143,6 +143,11 @@ Core が返すジョブ（`Job`）:
 - プログラムはドキュメント対象と同じディレクトリに
   `.testscript-<pid>-<乱数>-<jobid><ext>` として書き、実行後に削除する（相対 import を
   そのまま解決させるため）。
+- `cases` ジョブの比較や結果の出力は、別のモジュール（harness、
+  `internal/plan/harness.ts`）が行う。`cases` ジョブのあるディレクトリごとに
+  `.testscript-<pid>-<乱数>-harness<ext>` として書き、各プログラムから import する。
+  同じファイルに置くと、対象モジュールの export や `pretest` の宣言（`Record` や `Map`
+  など）が harness の使うグローバルを隠してしまうため。
 - `cases` ジョブは `\x00testscript:result:` に続けて、結果を 1 行の JSON で出力する。
 - 生成プログラムは Deno と Node.js の両方で動くように作る。
 
@@ -200,7 +205,7 @@ Core が返すジョブ（`Job`）:
 ### 3.6 出力の後処理
 
 - ANSI エスケープ、Deno の `info:` / `hint:` 行、Node.js のフッタと
-  `node:internal` のスタックフレームを除去する。
+  `node:internal` と harness のスタックフレームを除去する。
 - 生成プログラムの位置（`file:///…/.testscript-…:L:C`、tsc の `(L,C)`）を
   ドキュメントの `path:line:col` に書き換える。
 
