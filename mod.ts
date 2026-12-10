@@ -77,6 +77,22 @@
  * - The function must be exported, or be a static method. Use a `ts` block for
  *   instance methods.
  *
+ * To use more than the module's exports in the cases, import or declare it in
+ * a `ts` block marked `pretest`:
+ *
+ * ````md
+ * ```ts pretest
+ * import { ok } from "@askua/core/result";
+ * ```
+ *
+ * ```test
+ * ([]): ok({ debit: [], credit: [] })
+ * ```
+ * ````
+ *
+ * It runs once before the cases of every `test` block in the same comment, or
+ * in the whole file when it is in the `@module` comment.
+ *
  * ## Permissions
  *
  * Under Deno, examples run without permissions. Grant them with

@@ -441,6 +441,97 @@ for (const runtime of runtimes) {
     });
   });
 
+  Deno.test(`pretest blocks prepare test blocks (${runtime})`, async () => {
+    const compilerOptions = { strict: true, noUnusedLocals: true };
+    await withFiles({
+      "deno.json": JSON.stringify({ compilerOptions }),
+      "tsconfig.json": JSON.stringify({
+        compilerOptions: {
+          ...compilerOptions,
+          target: "esnext",
+          module: "esnext",
+          moduleResolution: "bundler",
+        },
+      }),
+      "box.ts":
+        "export class Box { v; constructor(v: unknown) { this.v = v; } }\n" +
+        "export const box = (v: unknown) => new Box(v);\n" +
+        "export interface Unused<T> { t: T }\n",
+      "m.ts": [
+        "/**",
+        " * ```ts pretest",
+        ' * import { box, type Unused } from "./box.ts";',
+        " * ```",
+        " * @module",
+        " */",
+        'import { type Box, box } from "./box.ts";',
+        "/**",
+        " * ```ts pretest",
+        " * const two = await Promise.resolve(2);",
+        " * // Hides the function from the cases, not from the call.",
+        " * const wrap = 3;",
+        " * ```",
+        " * ```test",
+        " * (1): box(1)",
+        " * (two): box(2)",
+        " * (wrap): box(3)",
+        " * ```",
+        " */",
+        "export function wrap(v: number): Box { return box(v); }",
+        documented("test", "(): 1", "export function one() { return 1; }"),
+      ].join("\n"),
+    }, async (cwd) => {
+      const report = await testscript({
+        ...options,
+        cwd,
+        paths: ["m.ts"],
+        format: "json",
+      });
+      assertEquals(report.failures, []);
+      const s = report.summary;
+      assertEquals([s.passed, s.casesPassed], [2, 4]);
+      const { files } = JSON.parse(report.content);
+      assertEquals(
+        files[0].blocks.map((b: { lang: string }) => b.lang),
+        ["test", "test"],
+      );
+    });
+  });
+
+  Deno.test(`errors in pretest blocks have their line (${runtime})`, async () => {
+    const run = async (code: string) => {
+      let stderr = "", failed = 0;
+      await withFiles({
+        "m.ts": [
+          "/**",
+          " * ```ts pretest",
+          " * const ok = 1;",
+          ` * ${code}`,
+          " * ```",
+          " * ```test",
+          " * (ok): 1",
+          " * ```",
+          " */",
+          "export function id(v: number): number { return v; }",
+        ].join("\n"),
+      }, async (cwd) => {
+        const report = await testscript({
+          ...options,
+          cwd,
+          onResult: (_, r) => stderr += r.stderr,
+        });
+        failed = report.summary.failed;
+      });
+      assertEquals(failed, 1);
+      assertStringIncludes(stderr, "m.ts:4:");
+      return stderr;
+    };
+    assertStringIncludes(await run('throw new Error("boom");'), "boom");
+    if (options.check !== false) {
+      assertStringIncludes(await run('const n: number = "x";'), "TS2322");
+    }
+  });
+
   Deno.test(`paths may contain URL syntax (${runtime})`, async () => {
     await withFiles({
       "d#1/a#b?c%20.ts": documented("test", "(1): 1", ID) +
