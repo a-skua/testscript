@@ -618,14 +618,21 @@ func ArgumentsEnd(text string) int {
 
 // SyntaxError returns the first syntax error of code, or "".
 func SyntaxError(path, code string) string {
+	_, msg := FirstSyntaxError(path, code)
+	return msg
+}
+
+// FirstSyntaxError returns the first syntax error of code and the 0-based
+// line it is on. The message is "" when there is none.
+func FirstSyntaxError(path, code string) (int, string) {
 	f, err := parse(path, code)
 	if err != nil {
-		return err.Error()
+		return 0, err.Error()
 	}
 	if ds := f.sf.Diagnostics(); len(ds) > 0 {
-		return ds[0].String()
+		return f.line(ds[0].Pos()) - 1, ds[0].String()
 	}
-	return ""
+	return 0, ""
 }
 
 func article(word string) string {
