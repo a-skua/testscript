@@ -9,9 +9,15 @@ on:
 
 permissions: {}
 
+# Only the latest push to a pull request needs checking. Runs on main and for
+# a release are never cancelled: each is a group of its own.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   check:
-    runs-on: ubuntu-latest # the checks run in parallel, and ubuntu-slim has one CPU
+    runs-on: ubuntu-26.04-arm # the checks run in parallel, and ubuntu-slim has one CPU
     permissions:
       contents: read
     steps:
