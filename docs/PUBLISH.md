@@ -66,6 +66,8 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
    # Node.js
    npm init -y && npx jsr add -D @askua/testscript && npm i -D typescript
    node node_modules/@askua/testscript/cli.js add.ts
+   # ライセンス表記が npm 互換の tarball にも入っているか（0.1.0 の公開時に確認する）
+   ls node_modules/@askua/testscript/lib/THIRD_PARTY_NOTICES.txt
    ```
 
 ### 自動チェック (`deno task check`)
@@ -84,7 +86,7 @@ dry-run は JSR のサーバー側の制限を検査しない。合計・1 フ�
 
 上から順に行う。
 
-1. [ ] `feat/mvp` を `main` にマージする（Check が通ってから。Linux で動かすのはこれが初めて）。
+1. [ ] 公開する内容を `main` にマージする。
 2. [ ] 下の「public にする前の確認」を済ませ、リポジトリを public にする。JSR は private リポジトリとは連携できない。
 3. [ ] <https://jsr.io/new> で `@askua` に `testscript` を作る。
 4. [ ] JSR のパッケージの Settings で `a-skua/testscript` を Link し、Description と Runtime Compat（Deno / Node.js）を設定する。
@@ -105,7 +107,7 @@ public にすると、過去のコミットとすべてのブランチ、Issue�
 
 public にする人が行うこと:
 
-- [ ] `docs/DRAFT.md` と `docs/STATUS.md`（構想と作業メモ）を公開してよいか決める。出したくない場合、ファイルを消しても履歴に残る
+- [ ] `docs/DRAFT.md`（構想）と、履歴に残る `docs/STATUS.md`（作業メモ。削除済み）を公開してよいか決める
 - [ ] このあと追加したコミットに、見せたくないものがないか確認する
 - [ ] GitHub の Description / Topics を設定する
 

@@ -1,9 +1,8 @@
 # testscript 仕様 (SPEC)
 
-確定している仕様とアーキテクチャをまとめたもの。構想は [DRAFT.md](DRAFT.md)、
-未決定事項と動作確認の手順は [STATUS.md](STATUS.md) を参照。
+確定している仕様とアーキテクチャをまとめたもの。構想は [DRAFT.md](DRAFT.md) を参照。
 
-- 対象バージョン: `0.1.0`（ブランチ `feat/mvp`、2026-12-07 時点）
+- 対象バージョン: `0.1.0`
 - この文書に書いていないこと・「未決定」と書いたことは仕様ではない
 
 ## 1. 目的
@@ -234,7 +233,8 @@ testscript [options] [paths...] [-- flags for each "deno run" / "node"]
   ライセンスは `lib/THIRD_PARTY_NOTICES.txt` として同梱する。
 - 公開はタグの push で行う（[PUBLISH.md](PUBLISH.md)）。
 - Node.js 向けの `bin` は配らない。`node node_modules/@askua/testscript/cli.js`
-  を直接実行してもらう（2026-12-06 決定）。
+  を直接実行してもらう（2026-12-06 決定。JSR が `bin` に対応していないため:
+  jsr-io/jsr#157）。
 
 ## 8. 既知の制約
 
@@ -243,4 +243,4 @@ testscript [options] [paths...] [-- flags for each "deno run" / "node"]
 - 型チェックをまとめて行うため、`declare global` などのグローバルな宣言はほかの
   例にも見える。
 - Windows のパスは未検証。
-- Node.js でのサンドボックスの既定は未決定（STATUS.md 参照）。
+- Node.js でのサンドボックス（`--permission`）を既定にするかは未決定。

@@ -5,7 +5,6 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
 
 - 構想: [docs/DRAFT.md](docs/DRAFT.md)
 - 確定している仕様: [docs/SPEC.md](docs/SPEC.md)
-- 現状と動作確認の手順: [docs/STATUS.md](docs/STATUS.md)
 - 公開手順: [docs/PUBLISH.md](docs/PUBLISH.md)
 
 ```sh
@@ -285,7 +284,7 @@ TESTSCRIPT_TSC=path/to/node_modules/.bin/tsc deno task check
 - `wasm_exec.js`: ビルドに使った Go の配布物からのコピー
 - `THIRD_PARTY_NOTICES.txt`: Wasm に含まれるソフトウェアのライセンス
 
-## 現状の制約 (MVP)
+## 現状の制約
 
 - 型チェックは Deno 同梱の TypeScript か、Node.js では利用者の tsc
   で行います（同梱の TS7 は解析のみに使用）。
