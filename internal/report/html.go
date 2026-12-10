@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"html"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/a-skua/testscript/internal/extract"
 )
 
 // The page is written by hand rather than with html/template: templates
@@ -14,6 +17,10 @@ import (
 
 //go:embed style.css
 var styleCSS string
+
+// caseWidth is the length from which the call and the expected value of a case
+// are broken into lines, so that the columns of the table stay readable.
+const caseWidth = 36
 
 type writer struct{ strings.Builder }
 
@@ -224,11 +231,10 @@ func (w *writer) block(b blockView) {
 			if c.Status == pass {
 				mark = "✓"
 			}
-			w.raw(`<tr class="`, c.Status, `"><td class="status"><span class="badge `, c.Status, `">`, mark, "</span></td><td>")
-			w.text(c.Call)
-			w.raw("</td><td>")
-			w.text(c.Expected)
-			w.raw("</td><td>")
+			w.raw(`<tr class="`, c.Status, `"><td class="status"><span class="badge `, c.Status, `">`, mark, "</span></td>")
+			w.expression(c.Call)
+			w.expression(c.Expected)
+			w.raw("<td>")
 			w.text(c.Actual)
 			if c.Error != "" {
 				w.raw(`<div class="err">`)
@@ -256,6 +262,24 @@ func (w *writer) block(b blockView) {
 	w.output("stdout", b.Stdout)
 	w.output("stderr", b.Stderr)
 	w.raw("</div>\n")
+}
+
+// expression writes a table cell with an expression, broken into lines when it
+// is long.
+func (w *writer) expression(s string) {
+	s = extract.FormatExpression(s, caseWidth)
+	fits := true
+	for _, l := range strings.Split(s, "\n") {
+		fits = fits && utf8.RuneCountInString(l) <= caseWidth
+	}
+	if fits {
+		// Wrapping the lines again would spoil the indentation.
+		w.raw(`<td class="fits">`)
+	} else {
+		w.raw("<td>")
+	}
+	w.text(s)
+	w.raw("</td>")
 }
 
 func (w *writer) output(label, s string) {
