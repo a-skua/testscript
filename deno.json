@@ -1,0 +1,96 @@
+{
+  "name": "@askua/testscript",
+  "version": "0.1.0",
+  "license": "MIT",
+  "exports": {
+    ".": "./mod.ts",
+    "./cli": "./cli.ts"
+  },
+  "tasks": {
+    "version": "deno eval 'import conf from \"./deno.json\" with { type: \"json\" }; console.log(conf.version);'",
+    "build": "deno run -A scripts/build.ts",
+    "test": {
+      "command": "deno run -A cli.ts example/math.ts",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "test:node": {
+      "command": "node --disable-warning=ExperimentalWarning cli.ts example/math.ts",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "test:failing": {
+      "command": "deno run -A cli.ts -o test-failing.html example/failing.ts",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "check:format": "deno fmt --check",
+    "check:lint": "deno lint",
+    "check:types": {
+      "command": "deno check mod.ts cli.ts scripts/build.ts",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "check:go": "go vet ./... && go test ./...",
+    "check:deno": {
+      "command": "deno test -A",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "check:publish": {
+      "command": "deno publish --dry-run --allow-dirty",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "check": {
+      "description": "Everything that must pass before a release",
+      "dependencies": [
+        "check:format",
+        "check:lint",
+        "check:types",
+        "check:go",
+        "check:deno",
+        "check:publish"
+      ]
+    },
+    "check:version": {
+      "description": "The tag on HEAD must be the version in deno.json",
+      "command": "test \"$(deno task version)\" = \"$(git tag --points-at)\""
+    }
+  },
+  "lint": {
+    "exclude": [
+      "lib/"
+    ]
+  },
+  "fmt": {
+    "exclude": [
+      "lib/",
+      "internal/",
+      "test.html",
+      "test-failing.html",
+      "docs/"
+    ]
+  },
+  "publish": {
+    "include": [
+      "mod.ts",
+      "cli.ts",
+      "src/",
+      "lib/wasm_exec.js",
+      "lib/testscript_wasm.ts",
+      "lib/THIRD_PARTY_NOTICES.txt",
+      "README.md",
+      "LICENSE"
+    ]
+  },
+  "imports": {
+    "@std/assert": "jsr:@std/assert@^1.0.19"
+  }
+}

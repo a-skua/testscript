@@ -1,0 +1,419 @@
+// Package report renders a plan and the results of its jobs as a single
+// self-contained HTML document (the API documentation with every example's
+// outcome and output inline) or as JSON (the outcomes only).
+package report
+
+import (
+	"bytes"
+	"fmt"
+	"html"
+	"path"
+	"strings"
+
+	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/extension"
+	gmrenderer "github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/util"
+
+	"github.com/a-skua/testscript/internal/plan"
+	"github.com/a-skua/testscript/internal/testblock"
+)
+
+// Result is the outcome of running one job.
+type Result struct {
+	ID         string  `json:"id"`
+	Code       int     `json:"code"`
+	Stdout     string  `json:"stdout"`
+	Stderr     string  `json:"stderr"`
+	DurationMs float64 `json:"durationMs"`
+}
+
+// Meta describes the run.
+type Meta struct {
+	Title       string `json:"title"`
+	Root        string `json:"root"`
+	GeneratedAt string `json:"generatedAt"`
+	Runtime     string `json:"runtime"`
+}
+
+// Summary counts outcomes.
+type Summary struct {
+	Passed  int `json:"passed"`
+	Failed  int `json:"failed"`
+	Ignored int `json:"ignored"`
+	// Cases counts the lines of test blocks.
+	CasesPassed int `json:"casesPassed"`
+	CasesFailed int `json:"casesFailed"`
+}
+
+// Failure locates one failing block, for terminal output.
+type Failure struct {
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Symbol  string `json:"symbol"`
+	Message string `json:"message"`
+}
+
+// Formats of the report.
+const (
+	FormatHTML = "html"
+	FormatJSON = "json"
+)
+
+// Options selects what Render produces.
+type Options struct {
+	// Format is FormatHTML (the default) or FormatJSON.
+	Format string `json:"format"`
+}
+
+// Output is what Render returns.
+type Output struct {
+	// Content is the report in the requested format.
+	Content  string    `json:"content"`
+	Summary  Summary   `json:"summary"`
+	Failures []Failure `json:"failures"`
+}
+
+// Status of a block or symbol.
+const (
+	none    = ""
+	pass    = "pass"
+	fail    = "fail"
+	ignored = "ignored"
+)
+
+type caseView struct {
+	Line     int
+	Call     string
+	Expected string
+	Actual   string
+	Error    string
+	Status   string
+}
+
+type blockView struct {
+	HTML       string // rendered markdown
+	IsCode     bool
+	Lang       string
+	Info       string
+	Code       string
+	Line       int
+	Status     string
+	IsTest     bool
+	Cases      []caseView
+	CaseErrors []testblock.Error
+	Error      string
+	Stdout     string
+	Stderr     string
+	DurationMs float64
+}
+
+type tagView struct {
+	Name   string
+	Head   string
+	Blocks []blockView
+}
+
+type docView struct {
+	Description []blockView
+	Params      []tagView
+	Returns     []tagView
+	Examples    []tagView
+	Other       []tagView
+}
+
+type symbolView struct {
+	Anchor    string
+	Name      string
+	Kind      string
+	Exported  bool
+	Signature string
+	Line      int
+	Status    string
+	Doc       docView
+}
+
+type fileView struct {
+	Anchor  string
+	Path    string
+	Error   string
+	Doc     *docView
+	Status  string
+	Symbols []symbolView
+}
+
+type pageView struct {
+	Meta    Meta
+	Summary Summary
+	Files   []fileView
+	Status  string
+}
+
+var md = goldmark.New(
+	goldmark.WithExtensions(extension.GFM),
+	goldmark.WithRendererOptions(gmrenderer.WithNodeRenderers(util.Prioritized(escapeRawHTML{}, 0))),
+)
+
+// markdown renders markdown text; raw HTML in it is not passed through.
+func markdown(s string) string {
+	var buf bytes.Buffer
+	if err := md.Convert([]byte(s), &buf); err != nil {
+		return "<p>" + html.EscapeString(s) + "</p>"
+	}
+	return buf.String()
+}
+
+type renderer struct {
+	results map[string]Result
+	summary Summary
+	fails   []Failure
+	root    string
+}
+
+// Render renders the report.
+func Render(p *plan.Plan, results []Result, meta Meta, opts Options) (*Output, error) {
+	r := &renderer{results: map[string]Result{}, root: meta.Root, fails: []Failure{}}
+	for _, res := range results {
+		r.results[res.ID] = res
+	}
+	page := pageView{Meta: meta}
+	for i, f := range p.Files {
+		page.Files = append(page.Files, r.file(i, f))
+	}
+	page.Summary = r.summary
+	switch {
+	case r.summary.Failed > 0:
+		page.Status = fail
+	case r.summary.Passed > 0:
+		page.Status = pass
+	}
+	out := &Output{Summary: r.summary, Failures: r.fails}
+	switch opts.Format {
+	case "", FormatHTML:
+		out.Content = writePage(page)
+	case FormatJSON:
+		s, err := writeJSON(page, r.fails)
+		if err != nil {
+			return nil, err
+		}
+		out.Content = s
+	default:
+		return nil, fmt.Errorf("unknown format %q", opts.Format)
+	}
+	return out, nil
+}
+
+func (r *renderer) rel(p string) string {
+	if r.root != "" {
+		root := strings.TrimSuffix(r.root, "/") + "/"
+		if strings.HasPrefix(p, root) {
+			return p[len(root):]
+		}
+	}
+	return p
+}
+
+func (r *renderer) file(i int, f plan.File) fileView {
+	fv := fileView{Anchor: anchor("file", i, path.Base(f.Path)), Path: r.rel(f.Path), Error: f.Error}
+	ctx := failCtx{file: fv.Path}
+	if f.Error != "" {
+		r.summary.Failed++
+		r.fails = append(r.fails, Failure{File: fv.Path, Message: f.Error})
+		fv.Status = fail
+	}
+	if f.Doc != nil {
+		ctx.symbol = "(module)"
+		d, st := r.doc(*f.Doc, ctx)
+		fv.Doc = &d
+		fv.Status = merge(fv.Status, st)
+	}
+	for j, s := range f.Symbols {
+		ctx.symbol = s.Name
+		d, st := r.doc(s.Doc, ctx)
+		fv.Symbols = append(fv.Symbols, symbolView{
+			Anchor:    anchor("sym", i*10000+j, s.Name),
+			Name:      s.Name,
+			Kind:      s.Kind,
+			Exported:  s.Exported,
+			Signature: s.Signature,
+			Line:      s.Line,
+			Status:    st,
+			Doc:       d,
+		})
+		fv.Status = merge(fv.Status, st)
+	}
+	return fv
+}
+
+type failCtx struct {
+	file   string
+	symbol string
+}
+
+func (r *renderer) doc(d plan.Doc, ctx failCtx) (docView, string) {
+	var dv docView
+	status := none
+	dv.Description, status = r.blocks(d.Description, ctx, status)
+	for _, t := range d.Tags {
+		var tv tagView
+		tv.Name, tv.Head = t.Name, t.Head
+		tv.Blocks, status = r.blocks(t.Blocks, ctx, status)
+		switch t.Name {
+		case "param", "arg", "argument", "typeParam", "template":
+			dv.Params = append(dv.Params, tv)
+		case "returns", "return", "throws", "exception":
+			dv.Returns = append(dv.Returns, tv)
+		case "example":
+			dv.Examples = append(dv.Examples, tv)
+		case "module", "file", "fileoverview":
+			// The module tag itself carries no content worth showing.
+			if len(tv.Blocks) > 0 || tv.Head != "" {
+				dv.Other = append(dv.Other, tv)
+			}
+		default:
+			dv.Other = append(dv.Other, tv)
+		}
+	}
+	return dv, status
+}
+
+func (r *renderer) blocks(bs []plan.Block, ctx failCtx, status string) ([]blockView, string) {
+	var out []blockView
+	for _, b := range bs {
+		bv := r.block(b, ctx)
+		status = merge(status, bv.Status)
+		out = append(out, bv)
+	}
+	return out, status
+}
+
+func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
+	if b.Kind != "code" {
+		return blockView{HTML: markdown(b.Text)}
+	}
+	bv := blockView{
+		IsCode:     true,
+		Lang:       b.Lang,
+		Info:       b.Info,
+		Code:       b.Text,
+		Line:       b.SourceLine,
+		IsTest:     b.Lang == "test",
+		CaseErrors: b.CaseErrors,
+		Error:      b.Error,
+	}
+	markFail := func(msg string) {
+		bv.Status = fail
+		r.fails = append(r.fails, Failure{File: ctx.file, Line: b.SourceLine, Symbol: ctx.symbol, Message: msg})
+	}
+
+	switch {
+	case b.Skip != "":
+		bv.Status = ignored
+		r.summary.Ignored++
+		return bv
+	case b.Error != "":
+		r.summary.Failed++
+		markFail(b.Error)
+		return bv
+	case b.Job == "":
+		if len(b.CaseErrors) > 0 {
+			r.summary.Failed++
+			r.summary.CasesFailed += len(b.CaseErrors)
+			markFail(b.CaseErrors[0].Error())
+		}
+		return bv
+	}
+
+	res, ok := r.results[b.Job]
+	if !ok {
+		r.summary.Failed++
+		bv.Error = "not run"
+		markFail("not run")
+		return bv
+	}
+	bv.Stdout, bv.Stderr, bv.DurationMs = res.Stdout, res.Stderr, res.DurationMs
+
+	if !bv.IsTest {
+		if res.Code == 0 {
+			bv.Status = pass
+			r.summary.Passed++
+		} else {
+			r.summary.Failed++
+			markFail(firstLine(res.Stderr, "exited with code %d", res.Code))
+		}
+		return bv
+	}
+
+	stdout, results := splitResults(res.Stdout)
+	bv.Stdout = stdout
+	byLine := map[int]caseResult{}
+	for _, cr := range results {
+		byLine[cr.Line] = cr
+	}
+	failed := len(b.CaseErrors)
+	for _, c := range b.Cases {
+		cv := caseView{Line: c.Line, Call: b.Target + "(" + c.Args + ")", Expected: c.Expected}
+		cr, ok := byLine[c.Line]
+		switch {
+		case !ok:
+			cv.Status = fail
+			cv.Error = "not run"
+		case cr.Pass:
+			cv.Status = pass
+		default:
+			cv.Status = fail
+		}
+		if ok {
+			cv.Actual, cv.Error = cr.Actual, cr.Error
+		}
+		if cv.Status == pass {
+			r.summary.CasesPassed++
+		} else {
+			r.summary.CasesFailed++
+			failed++
+		}
+		bv.Cases = append(bv.Cases, cv)
+	}
+	r.summary.CasesFailed += len(b.CaseErrors)
+
+	switch {
+	case res.Code != 0 && len(results) == 0:
+		r.summary.Failed++
+		markFail(firstLine(res.Stderr, "exited with code %d", res.Code))
+	case failed > 0:
+		r.summary.Failed++
+		markFail(caseFailureMessage(bv.Cases, b.CaseErrors))
+	case res.Code != 0:
+		// Every case passed at run time, but type checking failed.
+		r.summary.Failed++
+		markFail(firstLine(res.Stderr, "exited with code %d", res.Code))
+	default:
+		bv.Status = pass
+		r.summary.Passed++
+	}
+	return bv
+}
+
+func merge(a, b string) string {
+	rank := map[string]int{none: 0, ignored: 1, pass: 2, fail: 3}
+	if rank[b] > rank[a] {
+		return b
+	}
+	return a
+}
+
+func anchor(prefix string, i int, name string) string {
+	var b strings.Builder
+	b.WriteString(prefix)
+	b.WriteString("-")
+	for _, r := range name {
+		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' {
+			b.WriteRune(r)
+		} else {
+			b.WriteRune('-')
+		}
+	}
+	b.WriteString("-")
+	b.WriteString(itoa(i))
+	return b.String()
+}
