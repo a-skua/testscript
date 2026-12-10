@@ -44,7 +44,7 @@
     },
     "check:self": {
       "description": "Run the examples in testscript's own JSDoc with testscript",
-      "command": "deno run -A cli.ts mod.ts cli.ts src -- -A",
+      "command": "deno run -A cli.ts -o test-self.html mod.ts cli.ts src -- -A",
       "dependencies": [
         "build"
       ]
@@ -83,6 +83,7 @@
       "internal/",
       "test.html",
       "test-failing.html",
+      "test-self.html",
       "docs/"
     ]
   },
