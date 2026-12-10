@@ -3,18 +3,99 @@
  * the documentation, together with every result, to a single HTML file
  * (or the results alone to a JSON file).
  *
- * Three kinds of code blocks run:
+ * It runs under Deno and Node.js, and can run the examples with either.
  *
- * - `ts` / `js` (also `tsx`, `jsx`): run as a module that imports the
- *   documented module's exports. It passes when it exits normally; its
- *   stdout and stderr appear in the report.
- * - `test`: one call per line, `(arguments): expected`, checked against the
- *   documented function.
+ * ## Quick start
+ *
+ * Write examples in the JSDoc comment of an exported function, say `add` in
+ * `add.ts`:
+ *
+ * ````md
+ * Adds two numbers.
+ *
+ * ```test
+ * (1, 2): 3
+ * (3, 4): 7
+ * ```
+ *
+ * @example
+ * ```ts
+ * console.log(add(1, 2)); // the output appears in the report
+ * ```
+ * ````
+ *
+ * Then run the command line interface. It writes `test.html` and exits with 1
+ * if anything failed.
+ *
+ * ```sh
+ * deno run -A jsr:@askua/testscript/cli add.ts
+ * ```
+ *
+ * With Node.js, install the package and TypeScript 5.0 or later (used to type
+ * check the examples), then run the installed file:
+ *
+ * ```sh
+ * npx jsr add -D @askua/testscript
+ * npm install -D typescript
+ * node node_modules/@askua/testscript/cli.js add.ts
+ * ```
+ *
+ * This needs Node.js 22.18+ or 23.6+. The documented files must be ES modules:
+ * set `"type": "module"` in `package.json`, which `npm init` may have set to
+ * `"commonjs"`.
+ *
+ * See [`@askua/testscript/cli`](https://jsr.io/@askua/testscript/doc/cli) for
+ * the options.
+ *
+ * ## Code blocks that run
+ *
+ * | Language                  | What runs                         | Passes when                            |
+ * | ------------------------- | --------------------------------- | -------------------------------------- |
+ * | `ts`, `typescript`, `tsx` | The block, after type checking it | It exits normally                      |
+ * | `js`, `javascript`, `jsx` | The block                         | It exits normally                      |
+ * | `test`                    | One call of the function per line | Every result equals the expected value |
+ *
+ * - `ts` and `js` blocks import the documented module's exports automatically.
+ * - Add `ignore` after the language to show a block without running it. Blocks
+ *   in other languages are only shown.
+ * - `tsx` and `jsx` blocks do not run under Node.js.
+ *
+ * ## `test` blocks
+ *
+ * Each line is `(arguments): expected`. Both sides are any expressions:
+ *
+ * ```test ignore
+ * // Lines starting with // are comments.
+ * (1, 2): 3
+ * ([1, 2]): { sum: 3 }
+ * ("not a number"): throws
+ * ```
+ *
+ * - Results are compared by structure, not by identity.
+ * - A returned promise is awaited first.
+ * - `throws` expects the call to throw or reject.
+ * - The function must be exported, or be a static method. Use a `ts` block for
+ *   instance methods.
+ *
+ * ## Permissions
+ *
+ * Under Deno, examples run without permissions. Grant them with
+ * {@linkcode Options.runtimeFlags}, or after `--` on the command line. Under
+ * Node.js, examples are **not** sandboxed.
+ *
+ * ## Use as a library
+ *
+ * Add the package with `deno add jsr:@askua/testscript` or
+ * `npx jsr add @askua/testscript`.
  *
  * ```ts ignore
- * import { testscript } from "jsr:@askua/testscript";
+ * import { testscript } from "@askua/testscript";
  *
- * const { summary } = await testscript({ paths: ["src"], output: "test.html" });
+ * const { summary, failures } = await testscript({
+ *   paths: ["src"],
+ *   output: "test.html",
+ * });
+ * for (const f of failures) console.error(`${f.file}:${f.line} ${f.message}`);
  * console.log(summary.failed === 0 ? "ok" : "failed");
  * ```
  *
@@ -45,7 +126,7 @@ import {
 } from "./src/wasm.ts";
 
 export { resolvePath };
-export type { Failure, Format, Runtime, Summary };
+export type { Failure, Format, Job, JobResult, Runtime, Summary };
 
 /** Options of {@link testscript}. */
 export interface Options {
@@ -81,11 +162,14 @@ export interface Options {
    * `node_modules/.bin/tsc`, then `tsc` on the `PATH`.
    */
   tsc?: string;
-  /** How many examples run at the same time: a positive integer. */
+  /**
+   * How many examples run at the same time: a positive integer. Defaults to
+   * the available parallelism, up to 8.
+   */
   concurrency?: number;
   /** Time limit of one example in milliseconds. Defaults to 60 000. */
   timeoutMs?: number;
-  /** Title of the report. */
+  /** Title of the report. Defaults to one made from the directory's name. */
   title?: string;
   /** Called after each example finishes. */
   onResult?: (job: Job, result: JobResult) => void;
@@ -93,7 +177,9 @@ export interface Options {
 
 /** What {@link testscript} returns. */
 export interface Report {
+  /** How many code blocks and test cases passed and failed. */
   summary: Summary;
+  /** What failed, empty if everything passed. */
   failures: Failure[];
   /** The report's format. */
   format: Format;
@@ -136,6 +222,40 @@ function basename(p: string): string {
 
 /**
  * Documents and tests the given files, then writes the report.
+ *
+ * Failing examples do not reject the promise: look at `summary.failed` or
+ * `failures`. It rejects when the run itself is impossible, e.g. when a path
+ * does not exist or there is no `tsc` to type check with under Node.js.
+ *
+ * @example Write an HTML report
+ * ```ts ignore
+ * import { testscript } from "@askua/testscript";
+ *
+ * const report = await testscript({ paths: ["src"] });
+ * console.log(report.outputPath, report.summary);
+ * ```
+ *
+ * @example Get the results as JSON without writing a file
+ * ```ts ignore
+ * import { testscript } from "@askua/testscript";
+ *
+ * const { content } = await testscript({
+ *   paths: ["src"],
+ *   format: "json",
+ *   output: "",
+ * });
+ * console.log(JSON.parse(content).status);
+ * ```
+ *
+ * @example Let the examples read files (Deno)
+ * ```ts ignore
+ * import { testscript } from "@askua/testscript";
+ *
+ * await testscript({ paths: ["src"], runtimeFlags: ["--allow-read"] });
+ * ```
+ *
+ * @param options What to document and how to run it.
+ * @returns The outcome and the report.
  */
 export async function testscript(options: Options = {}): Promise<Report> {
   const concurrency = options.concurrency ??

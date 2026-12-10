@@ -2,9 +2,39 @@
  * Command line interface of testscript.
  *
  * ```sh
+ * # Deno
  * deno run -A jsr:@askua/testscript/cli [options] [paths...] [-- runtime flags]
- * node cli.ts [options] [paths...] [-- runtime flags]
+ * # Node.js, after "npx jsr add -D @askua/testscript"
+ * node node_modules/@askua/testscript/cli.js [options] [paths...] [-- runtime flags]
  * ```
+ *
+ * Paths are files or directories, the current directory by default. All of
+ * them go into one report. Directories are searched for `.ts`, `.tsx`, `.mts`,
+ * `.js`, `.jsx` and `.mjs` files, except tests, `*.d.ts`, hidden files and
+ * `node_modules`, `vendor` and `coverage`.
+ *
+ * | Option                 | Meaning                                                                        |
+ * | ---------------------- | ------------------------------------------------------------------------------ |
+ * | `-o, --output <file>`  | Report to write (default: `test.html` or `test.json`)                          |
+ * | `-f, --format <name>`  | `html` or `json` (default: `json` if the output ends with `.json`)             |
+ * | `-r, --runtime <name>` | `deno` or `node` (default: the runtime running testscript)                     |
+ * | `--no-check`           | Do not type check TypeScript examples                                          |
+ * | `--tsc <path>`         | `tsc` to use under Node.js (default: `node_modules/.bin/tsc`, then the `PATH`) |
+ * | `-j, --jobs <n>`       | Examples to run at the same time                                               |
+ * | `--timeout <ms>`       | Time limit of one example (default: 60000)                                     |
+ * | `--title <text>`       | Title of the report                                                            |
+ * | `-q, --quiet`          | Print only failures and the summary                                            |
+ * | `-h, --help`           | Show the help                                                                  |
+ *
+ * Arguments after `--` go to each `deno run` or `node` that runs an example:
+ *
+ * ```sh
+ * deno run -A jsr:@askua/testscript/cli src -- --allow-read
+ * ```
+ *
+ * The exit code is 0 when nothing failed, 1 when an example failed or a path
+ * could not be read, and 2 when the arguments are wrong or there is no usable
+ * `tsc`.
  *
  * @module
  */

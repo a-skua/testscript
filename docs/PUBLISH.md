@@ -64,7 +64,7 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
    # Deno
    deno run -A jsr:@askua/testscript/cli add.ts
    # Node.js
-   npm init -y && npx jsr add -D @askua/testscript && npm i -D typescript
+   npm init -y && npm pkg set type=module && npx jsr add -D @askua/testscript && npm i -D typescript
    node node_modules/@askua/testscript/cli.js add.ts
    # ライセンス表記が npm 互換の tarball にも入っているか（0.1.0 の公開時に確認する）
    ls node_modules/@askua/testscript/lib/THIRD_PARTY_NOTICES.txt
