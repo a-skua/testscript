@@ -93,7 +93,18 @@ interface Args {
   help: boolean;
 }
 
-/** Parses the command line. */
+/**
+ * Parses the command line. Throws when an option is unknown or its value is
+ * missing or invalid.
+ *
+ * ```test
+ * ([]): { paths: [], quiet: false, check: true, runtimeFlags: [], help: false }
+ * (["-q", "src", "--", "--allow-read"]): { paths: ["src"], quiet: true, check: true, runtimeFlags: ["--allow-read"], help: false }
+ * (["--unknown"]): throws
+ * (["--output"]): throws
+ * (["--format", "xml"]): throws
+ * ```
+ */
 export function parseArgs(argv: string[]): Args {
   const args: Args = {
     paths: [],

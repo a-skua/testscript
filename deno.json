@@ -42,6 +42,13 @@
         "build"
       ]
     },
+    "check:self": {
+      "description": "Run the examples in testscript's own JSDoc with testscript",
+      "command": "deno run -A cli.ts mod.ts cli.ts src -- -A",
+      "dependencies": [
+        "build"
+      ]
+    },
     "check:publish": {
       "command": "deno publish --dry-run --allow-dirty",
       "dependencies": [
@@ -56,6 +63,7 @@
         "check:types",
         "check:go",
         "check:deno",
+        "check:self",
         "check:publish"
       ]
     },

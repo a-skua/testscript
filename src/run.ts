@@ -216,7 +216,18 @@ async function runChecked(
   return { ...res, code: res.code || 1, stderr: typeErrors + res.stderr };
 }
 
-/** Turns `p` into an absolute, normalized, slash-separated path. */
+/**
+ * Turns `p` into an absolute, normalized, slash-separated path.
+ *
+ * ```test
+ * ("/a/b", "c/../d.ts"): "/a/b/d.ts"
+ * ("/a/b", "/x/y"): "/x/y"
+ * ("/a/b", "."): "/a/b"
+ * // Paths are not URLs
+ * ("/a b", "c d.ts"): "/a b/c d.ts"
+ * ("/a#b", "c?d%20.ts"): "/a#b/c?d%20.ts"
+ * ```
+ */
 export function resolvePath(cwd: string, p: string): string {
   return posix.resolve(
     "/",

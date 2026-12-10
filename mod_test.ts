@@ -11,7 +11,7 @@ import {
 } from "@std/assert";
 import { parseArgs } from "./cli.ts";
 import { parseTypeErrors } from "./src/run.ts";
-import { relative, resolvePath, type Runtime, testscript } from "./mod.ts";
+import { resolvePath, type Runtime, testscript } from "./mod.ts";
 
 /** Whether `cmd --version` runs, and its output. */
 async function version(cmd: string): Promise<string | undefined> {
@@ -41,16 +41,6 @@ const runtimeOptions = (runtime: Runtime) =>
   runtime === "node" ? { runtime, tsc, check: tsc !== undefined } : {
     runtime,
   };
-
-Deno.test("resolvePath", () => {
-  assertEquals(resolvePath("/a/b", "c/../d.ts"), "/a/b/d.ts");
-  assertEquals(resolvePath("/a/b", "/x/y"), "/x/y");
-  assertEquals(resolvePath("/a/b", "."), "/a/b");
-  assertEquals(resolvePath("/a b", "c d.ts"), "/a b/c d.ts");
-  assertEquals(resolvePath("/a#b", "c?d%20.ts"), "/a#b/c?d%20.ts");
-  assertEquals(relative("/a", "/a/b/c.ts"), "b/c.ts");
-  assertEquals(relative("/a", "/ab/c.ts"), "/ab/c.ts");
-});
 
 Deno.test("parseArgs", () => {
   const args = parseArgs(["src", "-o", "out.html", "-q", "--", "--allow-read"]);

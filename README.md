@@ -277,7 +277,8 @@ TypeScript 5.0+ の tsc）
 
 ```sh
 deno task build   # lib/ を生成（下の test / check は自動で先に実行する）
-deno task check   # 公開前のチェック一式（fmt / lint / go / deno / publish --dry-run）
+deno task check   # 公開前のチェック一式（fmt / lint / go / deno / self / publish --dry-run）
+deno task check:self   # testscript 自身の JSDoc の例を testscript で実行
 deno task test    # example/math.ts のレポート (test.html) を生成
 deno task test:node   # 同じことを Node.js で
 deno task test:failing   # わざと失敗する example/failing.ts のレポート (test-failing.html)
@@ -291,6 +292,10 @@ deno task test:failing   # わざと失敗する example/failing.ts のレポー
 ```sh
 TESTSCRIPT_TSC=path/to/node_modules/.bin/tsc deno task check
 ```
+
+testscript 自身の JSDoc の例も testscript で実行します（`check:self`）。ただし、
+判定が壊れると自分のテストも通ってしまうので、比較・失敗の検出・タイムアウトは
+`mod_test.ts` と Go のテストで確認します。
 
 `lib/` はすべて生成物で、コミットしていません。clone した直後に `cli.ts` や
 `deno test` を直接実行するときは、先に `deno task build` が必要です。

@@ -88,7 +88,7 @@
  * Add the package with `deno add jsr:@askua/testscript` or
  * `npx jsr add @askua/testscript`.
  *
- * ```ts ignore
+ * ```ts
  * import { testscript } from "@askua/testscript";
  *
  * const { summary, failures } = await testscript({
@@ -228,7 +228,7 @@ function basename(p: string): string {
  * does not exist or there is no `tsc` to type check with under Node.js.
  *
  * @example Write an HTML report
- * ```ts ignore
+ * ```ts
  * import { testscript } from "@askua/testscript";
  *
  * const report = await testscript({ paths: ["src"] });
@@ -236,7 +236,7 @@ function basename(p: string): string {
  * ```
  *
  * @example Get the results as JSON without writing a file
- * ```ts ignore
+ * ```ts
  * import { testscript } from "@askua/testscript";
  *
  * const { content } = await testscript({
@@ -248,7 +248,7 @@ function basename(p: string): string {
  * ```
  *
  * @example Let the examples read files (Deno)
- * ```ts ignore
+ * ```ts
  * import { testscript } from "@askua/testscript";
  *
  * await testscript({ paths: ["src"], runtimeFlags: ["--allow-read"] });
@@ -401,7 +401,16 @@ function tidyOutput(s: string, file: string, job: Job, cwd: string): string {
     });
 }
 
-/** Returns `p` relative to `root` when it is inside it. */
+/**
+ * Returns `p` relative to `root` when it is inside it.
+ *
+ * ```test
+ * ("/a", "/a/b/c.ts"): "b/c.ts"
+ * ("/a/", "/a/b/c.ts"): "b/c.ts"
+ * // Outside of root
+ * ("/a", "/ab/c.ts"): "/ab/c.ts"
+ * ```
+ */
 export function relative(root: string, p: string): string {
   const r = root.replace(/\/?$/, "/");
   return p.startsWith(r) ? p.slice(r.length) : p;
