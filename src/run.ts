@@ -614,9 +614,6 @@ const TSC_ERRORS: ErrorFormat = {
   locate: (lines) => lines[0].match(TSC_START)?.[1],
 };
 
-/** What the code of `cases` jobs imports the harness as. */
-const HARNESS_SPECIFIER = "./__testscript_harness.ts";
-
 /** Matches the stack frames of the harness. */
 export const HARNESS_FRAME =
   /^[ \t]+at .*\.testscript-[\w-]+-harness\.m?ts\b.*\n?/gm;
@@ -648,7 +645,7 @@ export async function writeHarness(
   return files;
 }
 
-/** Writes a job's program, which imports the harness from `harness`. */
+/** Writes a job's program. `harness` is where a `cases` job finds its harness. */
 export async function writeProgram(
   runner: Runner,
   job: Job,
@@ -657,9 +654,14 @@ export async function writeProgram(
   // The program sits next to the documented file so that relative imports
   // (and the import of the file itself) resolve like they would there.
   const file = `${job.dir}/${tempName(job.id + runner.ext(job.ext))}`;
-  const code = harness === undefined
-    ? job.code
-    : job.code.replace(HARNESS_SPECIFIER, `./${basename(harness)}`);
+  let code = job.code;
+  if (job.kind === "cases" && harness !== undefined) {
+    // At the end, so that the lines stay the same and the documented module is
+    // evaluated first.
+    code += `import { run as __testscript_run } from "./${
+      basename(harness)
+    }";\n`;
+  }
   await writeFile(file, code);
   return { job, file };
 }

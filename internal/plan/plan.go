@@ -26,8 +26,9 @@ type Input struct {
 type Plan struct {
 	Files []File `json:"files"`
 	Jobs  []Job  `json:"jobs"`
-	// Harness is the TypeScript module that "cases" jobs import as
-	// HarnessSpecifier.
+	// Harness is a TypeScript module. The code of "cases" jobs calls its
+	// export run as __testscript_run. The host, which knows where it writes
+	// the module, adds the import.
 	Harness string `json:"harness"`
 }
 
@@ -108,10 +109,6 @@ type Job struct {
 // ResultMarker prefixes the line on which a "cases" job prints its results
 // as JSON.
 const ResultMarker = "\x00testscript:result:"
-
-// HarnessSpecifier stands for Plan.Harness in the code of "cases" jobs. The
-// host replaces it with where it wrote the module.
-const HarnessSpecifier = "./__testscript_harness.ts"
 
 //go:embed harness.ts
 var harnessSource string
@@ -335,9 +332,6 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 		emit(";\n", 0)
 	}
 	emit(pre.markUsed(), 0)
-	// Last, so that the documented module and the pretest blocks' imports are
-	// evaluated first.
-	emit(fmt.Sprintf("import { run as __testscript_run } from %q;\n", HarnessSpecifier), 0)
 	emit("await __testscript_run([\n", 0)
 	for _, c := range cases {
 		expected := "undefined"
