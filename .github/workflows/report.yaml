@@ -1,0 +1,57 @@
+name: Report
+
+on:
+  pull_request:
+
+permissions: {}
+
+# Only the report of the latest push is needed.
+concurrency:
+  group: report-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+# Not part of check.yaml: publish.yaml calls that one without the permission
+# to comment, and a called workflow cannot ask for more than its caller has.
+jobs:
+  report:
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    outputs:
+      url: ${{ steps.upload.outputs.artifact-url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+      - run: deno task check:self
+      # Upload the report even if an example failed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        if: ${{ !cancelled() }}
+        with:
+          path: test-self.html
+          archive: false
+          if-no-files-found: error
+      - run: echo "[Test report (test-self.html)]($REPORT_URL)" >> "$GITHUB_STEP_SUMMARY"
+        if: ${{ !cancelled() && steps.upload.outcome == 'success' }}
+        env:
+          REPORT_URL: ${{ steps.upload.outputs.artifact-url }}
+
+  # A separate job, so that code from the pull request never runs with write
+  # permissions. The token is read-only on pull requests from forks.
+  comment:
+    needs: report
+    if: ${{ !cancelled() && needs.report.outputs.url != '' && github.event.pull_request.head.repo.full_name == github.repository }}
+    runs-on: ubuntu-slim
+    permissions:
+      pull-requests: write
+    steps:
+      - run: gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body "[Test report (test-self.html)]($REPORT_URL) for $HEAD_SHA (check:self - $RESULT)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          REPORT_URL: ${{ needs.report.outputs.url }}
+          RESULT: ${{ needs.report.result }}

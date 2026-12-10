@@ -72,7 +72,7 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
 
 ### 自動チェック (`deno task check`)
 
-次を並列に実行する（`check:go` のように個別にも実行できる）: ビルド、`deno fmt --check`、`deno lint`、`go vet`、`go test`、`deno check`、`deno test`、`deno publish --dry-run`。
+次を並列に実行する（`check:go` のように個別にも実行できる）: ビルド、`deno fmt --check`、`deno lint`、`go vet`、`go test`、`deno check`、`deno test`、testscript 自身の JSDoc の例 (`check:self`)、`deno publish --dry-run`。
 
 dry-run は JSR のサーバー側の制限を検査しない。合計・1 ファイルとも上限は 20MB（2026-12-10 確認）で、現在は約 5.2MB。
 
