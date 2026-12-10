@@ -142,6 +142,33 @@ export class Vec {
 }
 
 /**
+ * Finds the smallest box around some points.
+ *
+ * A `pretest` block prepares values for the cases, or imports them from other
+ * modules:
+ *
+ * ```ts pretest
+ * const square = [new Vec(0, 0), new Vec(2, 0), new Vec(2, 2), new Vec(0, 2)];
+ * ```
+ *
+ * Long cases stay on one line here and are broken into lines in the report:
+ *
+ * ```test
+ * (square): { min: new Vec(0, 0), max: new Vec(2, 2) }
+ * ([...square, new Vec(5, -1)]): { min: new Vec(0, -1), max: new Vec(5, 2) }
+ * ([]): throws
+ * ```
+ */
+export function bounds(points: Vec[]): { min: Vec; max: Vec } {
+  if (points.length === 0) throw new RangeError("no points");
+  const xs = points.map((p) => p.x), ys = points.map((p) => p.y);
+  return {
+    min: new Vec(Math.min(...xs), Math.min(...ys)),
+    max: new Vec(Math.max(...xs), Math.max(...ys)),
+  };
+}
+
+/**
  * Options of {@link clamp}. Interfaces are documented too.
  */
 export interface ClampOptions {
