@@ -16,11 +16,13 @@ export interface Input {
 
 /** A program the core asks the host to run for one code block. */
 export interface Job {
+  /** Identifies the job within a run. */
   id: string;
   /** Directory to write the program to: the documented file's directory. */
   dir: string;
   /** File extension of the program, e.g. `.ts`. */
   ext: string;
+  /** Source of the program. */
   code: string;
   /** `snippet` passes when it exits with 0; `cases` prints its own results. */
   kind: "snippet" | "cases";
@@ -40,10 +42,15 @@ export interface Plan {
 
 /** The outcome of running one job. */
 export interface JobResult {
+  /** The {@link Job}'s `id`. */
   id: string;
+  /** Exit code: 0 on success, 124 on a timeout. */
   code: number;
+  /** What the program wrote to its standard output. */
   stdout: string;
+  /** What the program wrote to its standard error. */
   stderr: string;
+  /** How long it ran, in milliseconds. */
   durationMs: number;
 }
 
@@ -57,18 +64,27 @@ export interface Meta {
 
 /** Counts of outcomes. */
 export interface Summary {
+  /** Code blocks that passed. */
   passed: number;
+  /** Code blocks that failed, and files that could not be documented. */
   failed: number;
+  /** Code blocks marked `ignore`. */
   ignored: number;
+  /** Lines of `test` blocks that passed. */
   casesPassed: number;
+  /** Lines of `test` blocks that failed. */
   casesFailed: number;
 }
 
 /** A failing code block. */
 export interface Failure {
+  /** The documented file, relative to the working directory if inside it. */
   file: string;
+  /** 1-based line of the code block, or 0 if the whole file failed. */
   line: number;
+  /** The documented declaration, or `(module)`. */
   symbol: string;
+  /** What went wrong. */
   message: string;
 }
 

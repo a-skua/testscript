@@ -7,10 +7,16 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
 - 確定している仕様: [docs/SPEC.md](docs/SPEC.md)
 - 公開手順: [docs/PUBLISH.md](docs/PUBLISH.md)
 
+[JSR](https://jsr.io/@askua/testscript) で公開しています。
+
 ```sh
-deno task test          # example/math.ts を対象に実行し test.html を生成
-deno run -A cli.ts src  # 任意のディレクトリ/ファイルを対象に実行
-node cli.ts src         # Node.js で実行（例も Node.js で動く。後述）
+# Deno
+deno run -A jsr:@askua/testscript/cli src
+
+# Node.js（条件は「Node.js で使う」を参照）
+npx jsr add -D @askua/testscript
+npm install -D typescript
+node node_modules/@askua/testscript/cli.js src
 ```
 
 ## 書き方
@@ -90,8 +96,8 @@ testscript [options] [paths...] [-- flags for each "deno run" / "node"]
   `deno run` のフラグを渡します: `testscript src -- --allow-read`
 - 失敗があれば exit code 1。
 
-ライブラリとしても使えます: `import { testscript } from "./mod.ts"`（`mod.ts` の
-JSDoc 参照）。
+ライブラリとしても使えます:
+`import { testscript } from "@askua/testscript"`（`mod.ts` の JSDoc 参照）。
 
 ### JSON 出力
 
@@ -173,13 +179,17 @@ node cli.ts --runtime deno src           # Node.js から起動して、例は D
 ```
 
 JSR は npm の `bin` を配れない（npm 互換レイヤーに `bin` がない）ので、Node.js
-では `node_modules` にインストールされた JS を直接実行してもらう想定です（JSR
-に未公開のため、この手順は未確認）。
+では `node_modules` にインストールされた JS を直接実行します。
 
 ```sh
 npx jsr add -D @askua/testscript
+npm install -D typescript   # 型チェック用
 node node_modules/@askua/testscript/cli.js src
 ```
+
+ドキュメント対象のファイルは ES Module である必要があります。`package.json` が
+`"type": "commonjs"`（`npm init` が書くことがあります）だと export
+を読み込めずに失敗するので、`"type": "module"` にしてください。
 
 `package.json` の `scripts` に書いておくと便利です:
 `"testscript": "node node_modules/@askua/testscript/cli.js src"`
