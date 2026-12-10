@@ -100,7 +100,7 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
   （モジュールパス `github.com/microsoft/typescript-go/shim/testscript`）を
   `replace` で参照する。そのため Go モジュールとしての配布は想定しない。
 - ビルド: `GOOS=js GOARCH=wasm`、`-trimpath -buildvcs=false -ldflags='-s -w'`。
-  gzip（`-9 -n`）→ base64 にして `lib/testscript_wasm.ts` に埋め込み、`import`
+  gzip → base64 にして `lib/testscript_wasm.ts` に埋め込み、`import`
   で読む。ホストは `DecompressionStream` で展開する。同じソース・同じ Go なら同じ
   成果物になる（再現可能ビルド）。
 - `html/template` は使わない（reflect によりデッドコード除去が効かなくなるため）。
@@ -228,9 +228,12 @@ testscript [options] [paths...] [-- flags for each "deno run" / "node"]
 
 ## 7. 配布
 
-- JSR（`@a-skua/testscript`、exports: `.` → `mod.ts`、`./cli` → `cli.ts`）のみ。
+- JSR（`@askua/testscript`、exports: `.` → `mod.ts`、`./cli` → `cli.ts`）のみ。
 - Wasm は `lib/testscript_wasm.ts` に埋め込むので、追加のファイル取得は不要。
-- Node.js 向けの `bin` は配らない。`node node_modules/@a-skua/testscript/cli.js`
+- `lib/` は生成物でコミットしない（`deno task build`）。Wasm に含まれるソフトウェアの
+  ライセンスは `lib/THIRD_PARTY_NOTICES.txt` として同梱する。
+- 公開はタグの push で行う（[PUBLISH.md](PUBLISH.md)）。
+- Node.js 向けの `bin` は配らない。`node node_modules/@askua/testscript/cli.js`
   を直接実行してもらう（2026-12-06 決定）。
 
 ## 8. 既知の制約
@@ -240,5 +243,4 @@ testscript [options] [paths...] [-- flags for each "deno run" / "node"]
 - 型チェックをまとめて行うため、`declare global` などのグローバルな宣言はほかの
   例にも見える。
 - Windows のパスは未検証。
-- Node.js でのサンドボックスの既定、サードパーティライセンス表記は未決定
-  （STATUS.md 参照）。
+- Node.js でのサンドボックスの既定は未決定（STATUS.md 参照）。

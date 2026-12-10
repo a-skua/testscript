@@ -1,5 +1,5 @@
 {
-  "name": "@a-skua/testscript",
+  "name": "@askua/testscript",
   "version": "0.1.0",
   "license": "MIT",
   "exports": {
@@ -7,11 +7,37 @@
     "./cli": "./cli.ts"
   },
   "tasks": {
-    "build": "GOOS=js GOARCH=wasm go build -trimpath -buildvcs=false -ldflags='-s -w' -o lib/testscript.wasm ./cmd/testscript-wasm && gzip -9 -n -f -c lib/testscript.wasm > lib/testscript.wasm.gz && deno run -A scripts/embed.ts lib/testscript.wasm.gz lib/testscript_wasm.ts",
-    "test": "deno run -A cli.ts example/math.ts",
-    "test:node": "node --disable-warning=ExperimentalWarning cli.ts example/math.ts",
-    "test:failing": "deno run -A cli.ts -o test-failing.html example/failing.ts",
-    "check": "go vet ./... && go test ./... && deno check mod.ts cli.ts && deno test -A"
+    "version": "deno eval 'import conf from \"./deno.json\" with { type: \"json\" }; console.log(conf.version);'",
+    "build": "deno run -A scripts/build.ts",
+    "test": {
+      "command": "deno run -A cli.ts example/math.ts",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "test:node": {
+      "command": "node --disable-warning=ExperimentalWarning cli.ts example/math.ts",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "test:failing": {
+      "command": "deno run -A cli.ts -o test-failing.html example/failing.ts",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "check": {
+      "description": "Everything that must pass before a release",
+      "command": "deno fmt --check && deno lint && go vet ./... && go test ./... && deno check mod.ts cli.ts scripts/build.ts && deno test -A && deno publish --dry-run --allow-dirty",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "check:version": {
+      "description": "The tag on HEAD must be the version in deno.json",
+      "command": "test \"$(deno task version)\" = \"$(git tag --points-at)\""
+    }
   },
   "lint": {
     "exclude": [
@@ -21,7 +47,9 @@
   "fmt": {
     "exclude": [
       "lib/",
+      "internal/",
       "test.html",
+      "test-failing.html",
       "docs/"
     ]
   },
@@ -32,6 +60,7 @@
       "src/",
       "lib/wasm_exec.js",
       "lib/testscript_wasm.ts",
+      "lib/THIRD_PARTY_NOTICES.txt",
       "README.md",
       "LICENSE"
     ]

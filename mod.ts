@@ -12,7 +12,7 @@
  *   documented function.
  *
  * ```ts ignore
- * import { testscript } from "jsr:@a-skua/testscript";
+ * import { testscript } from "jsr:@askua/testscript";
  *
  * const { summary } = await testscript({ paths: ["src"], output: "test.html" });
  * console.log(summary.failed === 0 ? "ok" : "failed");

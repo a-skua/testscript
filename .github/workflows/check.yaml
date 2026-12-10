@@ -1,0 +1,27 @@
+name: Check
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_call: # from publish.yaml
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: denoland/setup-deno@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm install --global typescript@6.0.3 # for the Node.js tests
+      - run: deno task check

@@ -2,7 +2,7 @@
  * Command line interface of testscript.
  *
  * ```sh
- * deno run -A jsr:@a-skua/testscript/cli [options] [paths...] [-- runtime flags]
+ * deno run -A jsr:@askua/testscript/cli [options] [paths...] [-- runtime flags]
  * node cli.ts [options] [paths...] [-- runtime flags]
  * ```
  *

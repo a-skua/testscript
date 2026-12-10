@@ -6,6 +6,7 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
 - 構想: [docs/DRAFT.md](docs/DRAFT.md)
 - 確定している仕様: [docs/SPEC.md](docs/SPEC.md)
 - 現状と動作確認の手順: [docs/STATUS.md](docs/STATUS.md)
+- 公開手順: [docs/PUBLISH.md](docs/PUBLISH.md)
 
 ```sh
 deno task test          # example/math.ts を対象に実行し test.html を生成
@@ -175,12 +176,12 @@ JSR は npm の `bin` を配れない（npm 互換レイヤーに `bin` がな�
 に未公開のため、この手順は未確認）。
 
 ```sh
-npx jsr add -D @a-skua/testscript
-node node_modules/@a-skua/testscript/cli.js src
+npx jsr add -D @askua/testscript
+node node_modules/@askua/testscript/cli.js src
 ```
 
 `package.json` の `scripts` に書いておくと便利です:
-`"testscript": "node node_modules/@a-skua/testscript/cli.js src"`
+`"testscript": "node node_modules/@askua/testscript/cli.js src"`
 
 `--runtime node` のときの動き:
 
@@ -234,7 +235,7 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
   というモジュールパスの小さなモジュールを置き、 `replace` で参照することで Go
   の internal 制約を満たしています（型エイリアスと関数変数のみ）。
 - **Wasm**: `GOOS=js GOARCH=wasm` でビルドし、gzip して base64 にした文字列を
-  `lib/testscript_wasm.ts`（約 5.3MB、`scripts/embed.ts` が生成）として同梱。
+  `lib/testscript_wasm.ts`（約 5.3MB、`scripts/build.ts` が生成）として同梱。
   `import` で読み込むので、ローカルでも JSR(https) 経由でも、JSR の npm
   互換レイヤーやバンドラ経由でも、ファイルの置き場所に関係なく一緒に配られます。
   ホストは `DecompressionStream` で展開します。
@@ -261,8 +262,8 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
 TypeScript 5.0+ の tsc）
 
 ```sh
-deno task build   # Wasm をビルドして lib/testscript_wasm.ts を更新
-deno task check   # go vet / go test / deno check / deno test
+deno task build   # lib/ を生成（下の test / check は自動で先に実行する）
+deno task check   # 公開前のチェック一式（fmt / lint / go / deno / publish --dry-run）
 deno task test    # example/math.ts のレポート (test.html) を生成
 deno task test:node   # 同じことを Node.js で
 deno task test:failing   # わざと失敗する example/failing.ts のレポート (test-failing.html)
@@ -277,8 +278,12 @@ deno task test:failing   # わざと失敗する example/failing.ts のレポー
 TESTSCRIPT_TSC=path/to/node_modules/.bin/tsc deno task check
 ```
 
-`lib/wasm_exec.js` は Go 配布物 (`$(go env GOROOT)/lib/wasm/wasm_exec.js`)
-のコピーです (BSD-style license, The Go Authors)。
+`lib/` はすべて生成物で、コミットしていません。clone した直後に `cli.ts` や
+`deno test` を直接実行するときは、先に `deno task build` が必要です。
+
+- `testscript_wasm.ts`: Wasm の埋め込み
+- `wasm_exec.js`: ビルドに使った Go の配布物からのコピー
+- `THIRD_PARTY_NOTICES.txt`: Wasm に含まれるソフトウェアのライセンス
 
 ## 現状の制約 (MVP)
 
@@ -298,3 +303,6 @@ TESTSCRIPT_TSC=path/to/node_modules/.bin/tsc deno task check
 ## License
 
 [MIT](LICENSE)
+
+同梱の Wasm に含まれるソフトウェア（Go、typescript-go、goldmark など）の
+ライセンスは、配布パッケージの `lib/THIRD_PARTY_NOTICES.txt` にあります。
