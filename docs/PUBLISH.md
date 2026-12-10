@@ -38,7 +38,7 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
    ```
 
    - [ ] README / SPEC.md が変更に追従している
-   - [ ] `deno task check` の最後に出る公開ファイル一覧に、余計なもの・足りないものがない
+   - [ ] `deno task check:publish` で出る公開ファイル一覧に、余計なもの・足りないものがない
 3. タグを打って push する。**ここで公開される。**
 
    ```sh
@@ -72,7 +72,7 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
 
 ### 自動チェック (`deno task check`)
 
-ビルド、`deno fmt --check`、`deno lint`、`go vet`、`go test`、`deno check`、`deno test`、`deno publish --dry-run`。
+次を並列に実行する（`check:go` のように個別にも実行できる）: ビルド、`deno fmt --check`、`deno lint`、`go vet`、`go test`、`deno check`、`deno test`、`deno publish --dry-run`。
 
 dry-run は JSR のサーバー側の制限を検査しない。合計・1 ファイルとも上限は 20MB（2026-12-10 確認）で、現在は約 5.2MB。
 

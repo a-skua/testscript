@@ -27,11 +27,36 @@
         "build"
       ]
     },
-    "check": {
-      "description": "Everything that must pass before a release",
-      "command": "deno fmt --check && deno lint && go vet ./... && go test ./... && deno check mod.ts cli.ts scripts/build.ts && deno test -A && deno publish --dry-run --allow-dirty",
+    "check:format": "deno fmt --check",
+    "check:lint": "deno lint",
+    "check:types": {
+      "command": "deno check mod.ts cli.ts scripts/build.ts",
       "dependencies": [
         "build"
+      ]
+    },
+    "check:go": "go vet ./... && go test ./...",
+    "check:deno": {
+      "command": "deno test -A",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "check:publish": {
+      "command": "deno publish --dry-run --allow-dirty",
+      "dependencies": [
+        "build"
+      ]
+    },
+    "check": {
+      "description": "Everything that must pass before a release",
+      "dependencies": [
+        "check:format",
+        "check:lint",
+        "check:types",
+        "check:go",
+        "check:deno",
+        "check:publish"
       ]
     },
     "check:version": {
