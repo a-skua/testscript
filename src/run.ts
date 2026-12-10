@@ -614,19 +614,59 @@ const TSC_ERRORS: ErrorFormat = {
   locate: (lines) => lines[0].match(TSC_START)?.[1],
 };
 
-/** Writes a job's program. */
+/** Matches the stack frames of the harness. */
+export const HARNESS_FRAME =
+  /^[ \t]+at .*\.testscript-[\w-]+-harness\.m?ts\b.*\n?/gm;
+
+/**
+ * Writes the harness to every directory with `cases` jobs, and returns its
+ * path by directory. `created` gets the paths before anything is written, so
+ * that the caller can clean up.
+ */
+export async function writeHarness(
+  runner: Runner,
+  jobs: Job[],
+  harness: string,
+  created: string[],
+): Promise<Map<string, string>> {
+  const dirs = new Set(
+    jobs.filter((j) => j.kind === "cases").map((j) => j.dir),
+  );
+  const files = new Map(
+    [...dirs].map((
+      dir,
+    ) => [dir, `${dir}/${tempName("harness" + runner.ext(".ts"))}`]),
+  );
+  created.push(...files.values());
+  const written = await Promise.allSettled(
+    created.map((f) => writeFile(f, harness)),
+  );
+  for (const w of written) if (w.status === "rejected") throw w.reason;
+  return files;
+}
+
+/** Writes a job's program. `harness` is where a `cases` job finds its harness. */
 export async function writeProgram(
   runner: Runner,
   job: Job,
+  harness?: string,
 ): Promise<Program> {
   // The program sits next to the documented file so that relative imports
   // (and the import of the file itself) resolve like they would there.
   const file = `${job.dir}/${tempName(job.id + runner.ext(job.ext))}`;
-  await writeFile(file, job.code);
+  let code = job.code;
+  if (job.kind === "cases" && harness !== undefined) {
+    // At the end, so that the lines stay the same and the documented module is
+    // evaluated first.
+    code += `import { run as __testscript_run } from "./${
+      basename(harness)
+    }";\n`;
+  }
+  await writeFile(file, code);
   return { job, file };
 }
 
-/** Removes a program written by {@link writeProgram}. */
-export async function removeProgram(program: Program): Promise<void> {
-  await rm(program.file, { force: true });
+/** Removes the temporary files. */
+export async function removeFiles(files: string[]): Promise<void> {
+  await Promise.all(files.map((f) => rm(f, { force: true })));
 }

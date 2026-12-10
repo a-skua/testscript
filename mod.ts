@@ -124,12 +124,14 @@ import process from "node:process";
 import {
   createRunner,
   forEachConcurrently,
+  HARNESS_FRAME,
   hostRuntime,
   type Program,
-  removeProgram,
+  removeFiles,
   resolvePath,
   type Runner,
   type Runtime,
+  writeHarness,
   writeProgram,
 } from "./src/run.ts";
 import {
@@ -304,7 +306,7 @@ export async function testscript(options: Options = {}): Promise<Report> {
     timeoutMs,
     tsc: options.tsc,
   }, plan.jobs.some((j) => j.ext === ".ts" || j.ext === ".tsx"));
-  const results = await runJobs(plan.jobs, {
+  const results = await runJobs(plan.jobs, plan.harness, {
     cwd,
     runner,
     concurrency,
@@ -337,15 +339,22 @@ interface RunOptions {
   onResult?: (job: Job, result: JobResult) => void;
 }
 
-async function runJobs(jobs: Job[], opts: RunOptions): Promise<JobResult[]> {
+async function runJobs(
+  jobs: Job[],
+  harness: string,
+  opts: RunOptions,
+): Promise<JobResult[]> {
   const results: JobResult[] = new Array(jobs.length);
-  const written = await Promise.allSettled(
-    jobs.map((job) => writeProgram(opts.runner, job)),
-  );
-  const programs = written.flatMap((w) =>
-    w.status === "fulfilled" ? [w.value] : []
-  );
+  const temporary: string[] = [];
   try {
+    const harnesses = await writeHarness(opts.runner, jobs, harness, temporary);
+    const written = await Promise.allSettled(
+      jobs.map((job) => writeProgram(opts.runner, job, harnesses.get(job.dir))),
+    );
+    const programs = written.flatMap((w) =>
+      w.status === "fulfilled" ? [w.value] : []
+    );
+    temporary.push(...programs.map((p) => p.file));
     for (const w of written) if (w.status === "rejected") throw w.reason;
     // Type check every program at once, then run them without checking.
     const typeErrors = await opts.runner.check(programs, opts.concurrency);
@@ -354,7 +363,7 @@ async function runJobs(jobs: Job[], opts: RunOptions): Promise<JobResult[]> {
       opts.onResult?.(p.job, results[i]);
     });
   } finally {
-    await Promise.all(programs.map(removeProgram));
+    await removeFiles(temporary);
   }
   return results;
 }
@@ -401,6 +410,7 @@ function tidyOutput(s: string, file: string, job: Job, cwd: string): string {
     "g",
   );
   return s.replace(ANSI, "").replace(DENO_HINT, "").replace(NODE_NOISE, "")
+    .replace(HARNESS_FRAME, "")
     .replace(loc, (
       _,
       colonLine?: string,

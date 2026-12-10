@@ -22,7 +22,7 @@ export interface Job {
   dir: string;
   /** File extension of the program, e.g. `.ts`. */
   ext: string;
-  /** Source of the program. */
+  /** Source of the program, without the import `cases` jobs need to run. */
   code: string;
   /** `snippet` passes when it exits with 0; `cases` prints its own results. */
   kind: "snippet" | "cases";
@@ -38,6 +38,8 @@ export interface Job {
 export interface Plan {
   files: unknown[];
   jobs: Job[];
+  /** The module whose `run` the code of `cases` jobs needs. */
+  harness: string;
 }
 
 /** The outcome of running one job. */

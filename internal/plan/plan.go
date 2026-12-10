@@ -4,6 +4,7 @@
 package plan
 
 import (
+	_ "embed"
 	"fmt"
 	"path"
 	"sort"
@@ -25,6 +26,10 @@ type Input struct {
 type Plan struct {
 	Files []File `json:"files"`
 	Jobs  []Job  `json:"jobs"`
+	// Harness is a TypeScript module. The code of "cases" jobs calls its
+	// export run as __testscript_run. The host, which knows where it writes
+	// the module, adds the import.
+	Harness string `json:"harness"`
 }
 
 // File is one documented source file.
@@ -105,11 +110,18 @@ type Job struct {
 // as JSON.
 const ResultMarker = "\x00testscript:result:"
 
+//go:embed harness.ts
+var harnessSource string
+
+// The project's compiler options are not meant for the harness, which
+// `deno task check:types` checks.
+var harness = "// @ts-nocheck: not part of the project\n" + harnessSource
+
 var runnable = map[string]string{"js": ".js", "jsx": ".jsx", "ts": ".ts", "tsx": ".tsx", "test": ".ts"}
 
 // Build parses every input and creates its jobs.
 func Build(inputs []Input) *Plan {
-	p := &Plan{Files: []File{}, Jobs: []Job{}}
+	p := &Plan{Files: []File{}, Jobs: []Job{}, Harness: harness}
 	for _, in := range inputs {
 		p.Files = append(p.Files, p.file(in))
 	}
@@ -320,7 +332,6 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 		emit(";\n", 0)
 	}
 	emit(pre.markUsed(), 0)
-	emit(casesHarness, 0)
 	emit("await __testscript_run([\n", 0)
 	for _, c := range cases {
 		expected := "undefined"
@@ -334,119 +345,3 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 	emit("]);\n", 0)
 	return b.String(), lines
 }
-
-// casesHarness runs the cases of a test block and prints the results. It
-// runs under Deno and Node.js and needs no type definitions of either.
-const casesHarness = `
-type __TestscriptInspect = (v: unknown, options: Record<string, unknown>) => string;
-const __testscript_host = globalThis as unknown as {
-  Deno?: { inspect: __TestscriptInspect; exitCode: number };
-  process?: { exitCode?: number };
-  URL?: new (url: string) => object;
-};
-type __TestscriptCase = { line: number; throws: boolean; run: () => unknown; expected: () => unknown };
-
-// The bytes of an object that does not have them as properties.
-function __testscript_bytes(v: object): Uint8Array | undefined {
-  if (v instanceof DataView) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
-  if (v instanceof ArrayBuffer || Object.prototype.toString.call(v) === "[object SharedArrayBuffer]") {
-    return new Uint8Array(v as ArrayBuffer);
-  }
-  return undefined;
-}
-
-// Whether each entry of a equals a different entry of b, in any order.
-function __testscript_equal_entries(a: unknown[], b: unknown[], seen: Map<object, object>): boolean {
-  const rest = [...b];
-  return a.every((x) => {
-    // A failed attempt must not leave its assumptions in seen.
-    const i = rest.findIndex((y) => __testscript_equal(x, y, new Map(seen)));
-    if (i >= 0) rest.splice(i, 1);
-    return i >= 0;
-  });
-}
-
-function __testscript_equal(a: unknown, b: unknown, seen = new Map<object, object>()): boolean {
-  if (Object.is(a, b)) return true;
-  if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
-  if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
-  if (seen.get(a) === b) return true;
-  seen.set(a, b);
-  if (a instanceof Date) return a.getTime() === (b as Date).getTime();
-  if (a instanceof RegExp) return String(a) === String(b);
-  if (a instanceof Number || a instanceof String || a instanceof Boolean) return Object.is(a.valueOf(), b.valueOf());
-  if (__testscript_host.URL && a instanceof __testscript_host.URL) return String(a) === String(b);
-  const bytes = __testscript_bytes(a), others = __testscript_bytes(b);
-  if (bytes && others) return bytes.length === others.length && bytes.every((x, i) => x === others[i]);
-  if (a instanceof Map) {
-    const m = b as Map<unknown, unknown>;
-    if (a.size !== m.size) return false;
-    const isObject = ([k]: [unknown, unknown]) => typeof k === "object" && k !== null;
-    for (const e of a) if (!isObject(e) && (!m.has(e[0]) || !__testscript_equal(e[1], m.get(e[0]), seen))) return false;
-    return __testscript_equal_entries([...a].filter(isObject), [...m].filter(isObject), seen);
-  }
-  if (a instanceof Set) {
-    const s = b as Set<unknown>;
-    if (a.size !== s.size) return false;
-    const isObject = (v: unknown) => typeof v === "object" && v !== null;
-    for (const v of a) if (!isObject(v) && !s.has(v)) return false;
-    return __testscript_equal_entries([...a].filter(isObject), [...s].filter(isObject), seen);
-  }
-  const ka = Reflect.ownKeys(a), kb = Reflect.ownKeys(b);
-  if (ka.length !== kb.length) return false;
-  for (const k of ka) {
-    if (!Object.prototype.hasOwnProperty.call(b, k)) return false;
-    if (!__testscript_equal((a as Record<PropertyKey, unknown>)[k], (b as Record<PropertyKey, unknown>)[k], seen)) return false;
-  }
-  return true;
-}
-
-let __testscript_inspect: __TestscriptInspect;
-
-function __testscript_show(v: unknown): string {
-  return __testscript_inspect(v, __testscript_host.Deno
-    ? { depth: 8, colors: false, strAbbreviateSize: 1000, iterableLimit: 200 }
-    : { depth: 8, colors: false, maxStringLength: 1000, maxArrayLength: 200 });
-}
-
-async function __testscript_run(cases: __TestscriptCase[]): Promise<void> {
-  if (__testscript_host.Deno) {
-    __testscript_inspect = __testscript_host.Deno.inspect;
-  } else {
-    // A variable specifier keeps type checkers from needing @types/node.
-    const util = "node:util";
-    __testscript_inspect = (await import(util)).inspect;
-  }
-  const results = [];
-  for (const c of cases) {
-    const r: { line: number; pass: boolean; actual?: string; error?: string } = { line: c.line, pass: false };
-    try {
-      let actual = c.run();
-      if (actual instanceof Promise) actual = await actual;
-      if (c.throws) {
-        r.actual = __testscript_show(actual);
-        r.error = "expected to throw, but returned";
-      } else {
-        let expected = c.expected();
-        if (expected instanceof Promise) expected = await expected;
-        r.actual = __testscript_show(actual);
-        r.pass = __testscript_equal(actual, expected);
-      }
-    } catch (e) {
-      if (c.throws) {
-        r.pass = true;
-        r.actual = "throws " + (e instanceof Error ? String(e) : __testscript_show(e));
-      } else {
-        r.error = e instanceof Error ? (e.stack ?? String(e)) : __testscript_show(e);
-      }
-    }
-    results.push(r);
-  }
-  if (results.some((r) => !r.pass)) {
-    if (__testscript_host.Deno) __testscript_host.Deno.exitCode = 1;
-    else if (__testscript_host.process) __testscript_host.process.exitCode = 1;
-  }
-  console.log(` + "`" + `\x00testscript:result:${JSON.stringify(results)}` + "`" + `);
-}
-
-`

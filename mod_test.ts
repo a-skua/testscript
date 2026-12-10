@@ -498,6 +498,64 @@ for (const runtime of runtimes) {
     });
   });
 
+  Deno.test(`exports may have the names of globals (${runtime})`, async () => {
+    const names = [
+      ...["Map", "Set", "Date", "Promise", "Error", "Object", "Reflect"],
+      ...["JSON", "RegExp", "Number", "Uint8Array", "console"],
+    ];
+    // One case passes and one fails, so that a broken comparison shows.
+    const cases = "(1): { a: [1] }\n(1): { a: [2] }";
+    const f = "export const f = async (n: number) => ({ a: [n] });";
+    await withFiles({
+      "Record.ts": documented("test", cases, f) +
+        "export interface Record<T extends string, A extends number> { t: T; a: A }\n",
+      "pretest.ts": documented("test", cases, f).replace(
+        "/**\n",
+        "/**\n * ```ts pretest\n * class Map {}\n * type Record = 1;\n * ```\n",
+      ),
+      ...Object.fromEntries(names.map((n) => [
+        `${n}.ts`,
+        // Not async, which needs the global Promise.
+        documented("test", cases, f.replace("async ", "")) +
+        `class Own { own = 1; }\nexport { Own as ${n} };\n`,
+      ])),
+    }, async (cwd) => {
+      const report = await testscript({ ...options, cwd });
+      assertEquals(
+        report.failures.map((f) => f.message),
+        report.files.map(() => "f(1): expected { a: [2] }, got { a: [ 1 ] }"),
+      );
+      assertEquals(report.summary.casesPassed, report.files.length);
+    });
+  });
+
+  Deno.test(`stack traces leave out the harness (${runtime})`, async () => {
+    await withFiles({
+      "m.ts": documented(
+        "test",
+        "(1): 1\n(2): 2",
+        'export function f(n: number): unknown {\n  console.error(new Error("printed"));\n  if (n === 1) throw new Error("thrown");\n  return new Error("returned");\n}',
+      ),
+    }, async (cwd) => {
+      let output = "";
+      const report = await testscript({
+        ...options,
+        cwd,
+        format: "json",
+        onResult: (_, r) => output += r.stdout + r.stderr,
+      });
+      assertEquals(report.summary.casesFailed, 2);
+      for (const text of [output, report.content]) {
+        assertStringIncludes(text, "thrown");
+        // The call in the documentation.
+        assertStringIncludes(text, "m.ts:3:");
+        assertNotMatch(text, /\.testscript-|harness/);
+      }
+      const names = [...Deno.readDirSync(cwd)].map((e) => e.name);
+      assertEquals(names, ["m.ts"]);
+    });
+  });
+
   Deno.test(`errors in pretest blocks have their line (${runtime})`, async () => {
     const run = async (code: string) => {
       let stderr = "", failed = 0;
