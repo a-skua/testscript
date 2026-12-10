@@ -23,13 +23,15 @@ type Token struct {
 
 // Tokens finds the comments, keywords, numbers and strings (which include
 // templates and regular expressions) of JavaScript or TypeScript code, in
-// order. The code need not be valid: what makes no sense is left out.
-func Tokens(code string) (tokens []Token) {
+// order. lang is js, jsx, ts or tsx. The code need not be valid: what makes no
+// sense is left out.
+func Tokens(code, lang string) (tokens []Token) {
 	defer func() {
 		if recover() != nil {
 			tokens = nil
 		}
 	}()
+	syntax := parseSyntax(code, lang)
 	s := ts.NewScanner()
 	s.SetText(code)
 	add := func(kind string, start, end int) {
@@ -39,6 +41,9 @@ func Tokens(code string) (tokens []Token) {
 	// The number of open braces in each template substitution we are in.
 	var braces []int
 	for {
+		if end, ok := syntax.jsxText[s.TokenEnd()]; ok {
+			s.ResetPos(end)
+		}
 		kind := s.Scan()
 		if trivia := code[s.TokenFullStart():s.TokenStart()]; strings.Contains(trivia, "/") {
 			from := s.TokenFullStart() + strings.Index(trivia, "/")
@@ -49,7 +54,7 @@ func Tokens(code string) (tokens []Token) {
 		}
 		switch kind {
 		case ts.KindSlashToken, ts.KindSlashEqualsToken:
-			if !endsOperand(prev) {
+			if syntax.startsRegExp(prev, s.TokenStart()) {
 				kind = s.ReScanSlashToken()
 			}
 		case ts.KindOpenBraceToken:
@@ -87,12 +92,55 @@ func Tokens(code string) (tokens []Token) {
 	}
 }
 
-// endsOperand reports whether a slash after a token of this kind divides,
-// rather than starting a regular expression.
+// syntax is what the scanner cannot tell without parsing the code.
+type syntax struct {
+	// valid is set when the code has no syntax errors. Otherwise the rest is
+	// empty.
+	valid bool
+	// regExps has the offsets of the regular expressions.
+	regExps map[int]bool
+	// jsxText maps the start of each text in JSX to its end.
+	jsxText map[int]int
+}
+
+func parseSyntax(code, lang string) syntax {
+	f, err := parse("/__testscript_tokens."+lang, code)
+	if err != nil || len(f.sf.Diagnostics()) > 0 {
+		return syntax{}
+	}
+	s := syntax{valid: true, regExps: map[int]bool{}, jsxText: map[int]int{}}
+	var visit func(n *ts.Node) bool
+	visit = func(n *ts.Node) bool {
+		switch n.Kind {
+		case ts.KindRegularExpressionLiteral:
+			s.regExps[f.start(n)] = true
+		case ts.KindJsxText:
+			s.jsxText[n.Pos()] = n.End()
+		}
+		return n.ForEachChild(visit)
+	}
+	for _, n := range f.sf.Statements.Nodes {
+		visit(n)
+	}
+	return s
+}
+
+// startsRegExp reports whether the slash at pos, after a token of kind prev,
+// starts a regular expression. It guesses when the code is not valid.
+func (s syntax) startsRegExp(prev ts.Kind, pos int) bool {
+	if s.valid {
+		return s.regExps[pos]
+	}
+	// </ is a closing tag.
+	return prev != ts.KindLessThanToken && !endsOperand(prev)
+}
+
+// endsOperand reports whether a slash after a token of this kind most likely
+// divides.
 func endsOperand(k ts.Kind) bool {
 	switch k {
 	case ts.KindCloseParenToken, ts.KindCloseBracketToken, ts.KindCloseBraceToken,
-		ts.KindIdentifier, ts.KindPrivateIdentifier, ts.KindTemplateTail,
+		ts.KindIdentifier, ts.KindPrivateIdentifier, ts.KindTemplateTail, ts.KindPlusPlusToken, ts.KindMinusMinusToken,
 		ts.KindThisKeyword, ts.KindSuperKeyword, ts.KindNullKeyword, ts.KindTrueKeyword, ts.KindFalseKeyword:
 		return true
 	}
@@ -120,7 +168,8 @@ func isKeyword(prev, k ts.Kind, rest string) bool {
 	}
 	next := strings.TrimLeft(rest, " \t")
 	if k <= ts.KindLastReservedWord {
-		return !strings.HasPrefix(next, ":")
+		// A property, or an attribute in JSX.
+		return !strings.HasPrefix(next, ":") && !strings.HasPrefix(next, "=")
 	}
 	// A contextual keyword such as type, from or async stands before what it
 	// applies to.

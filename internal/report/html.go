@@ -20,6 +20,7 @@ var styleCSS string
 
 // caseWidth is the length from which the call and the expected value of a case
 // are broken into lines, so that the columns of the table stay readable.
+// style.css has it too.
 const caseWidth = 36
 
 type writer struct{ strings.Builder }
@@ -146,7 +147,7 @@ func (w *writer) file(f fileView) {
 		w.badge(s.Status)
 		w.raw(fmt.Sprintf(`<span class="line">line %d</span></h3>`, s.Line), "\n")
 		w.raw(`<pre class="signature"><code>`)
-		w.code(s.Signature)
+		w.code(s.Signature, "ts")
 		w.raw("</code></pre>\n<div class=\"doc\">")
 		w.doc(s.Doc)
 		w.raw("</div>\n</article>\n")
@@ -247,7 +248,11 @@ func (w *writer) block(b blockView) {
 	} else {
 		w.raw("<pre><code>")
 		if isScript(b.Lang) {
-			w.code(b.Code)
+			lang := b.Lang
+			if b.IsTest {
+				lang = "ts"
+			}
+			w.code(b.Code, lang)
 		} else {
 			w.text(b.Code)
 		}
@@ -270,16 +275,20 @@ func (w *writer) block(b blockView) {
 
 // expression writes a table cell with an expression, broken into lines when it
 // is long.
-func (w *writer) expression(s string) {
-	s = extract.FormatExpression(s, caseWidth)
+func (w *writer) expression(source string) {
+	s := extract.FormatExpression(source, caseWidth)
 	fits := true
 	for _, l := range strings.Split(s, "\n") {
 		fits = fits && utf8.RuneCountInString(l) <= caseWidth
 	}
-	if fits {
-		// Wrapping the lines again would spoil the indentation.
+	// Wrapping the lines again would spoil the indentation.
+	switch {
+	case fits:
 		w.raw(`<td class="fits">`)
-	} else {
+	case s != source:
+		// Only the lines that are too long may wrap.
+		w.raw(`<td class="broken">`)
+	default:
 		w.raw("<td>")
 	}
 	w.expected(s)

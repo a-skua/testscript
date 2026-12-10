@@ -12,7 +12,7 @@ func TestHighlight(t *testing.T) {
 		name, in, want string
 		write          func(*writer, string)
 	}{
-		{"code", `f("<b>", 1) // &`, `f(<span class="tok-string">&#34;&lt;b&gt;&#34;</span>, <span class="tok-number">1</span>) <span class="tok-comment">// &amp;</span>`, (*writer).code},
+		{"code", `f("<b>", 1) // &`, `f(<span class="tok-string">&#34;&lt;b&gt;&#34;</span>, <span class="tok-number">1</span>) <span class="tok-comment">// &amp;</span>`, func(w *writer, s string) { w.code(s, "ts") }},
 		{"expected throws", "throws", `<span class="tok-keyword">throws</span>`, (*writer).expected},
 		{"threw", `throws Error: "a" is 1`, `<span class="tok-keyword">throws</span> Error: &#34;a&#34; is 1`, func(w *writer, s string) { w.actual(s, true) }},
 		{"value", "{ a: 1, b: http://x }", `{ a: <span class="tok-number">1</span>, b: http://x }`, func(w *writer, s string) { w.actual(s, false) }},

@@ -144,4 +144,7 @@ const (
 	KindLastReservedWord              = ast.KindLastReservedWord
 	KindFirstLiteralToken             = ast.KindFirstLiteralToken
 	KindLastLiteralToken              = ast.KindLastLiteralToken
+	KindPlusPlusToken                 = ast.KindPlusPlusToken
+	KindMinusMinusToken               = ast.KindMinusMinusToken
+	KindJsxText                       = ast.KindJsxText
 )

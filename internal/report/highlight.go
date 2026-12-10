@@ -15,8 +15,8 @@ func isScript(lang string) bool {
 	return false
 }
 
-// code writes escaped, highlighted JavaScript or TypeScript code.
-func (w *writer) code(s string) { w.tokens(s, extract.Tokens(s)) }
+// code writes escaped, highlighted code. lang is as for extract.Tokens.
+func (w *writer) code(s, lang string) { w.tokens(s, extract.Tokens(s, lang)) }
 
 func (w *writer) tokens(s string, tokens []extract.Token) {
 	pos := 0
@@ -40,7 +40,7 @@ func (w *writer) expected(s string) {
 		w.tokens(s, []extract.Token{{Kind: extract.TokenKeyword, End: len(throws)}})
 		return
 	}
-	w.code(s)
+	w.code(s, "ts")
 }
 
 // actual writes the actual value of a case as the runtime printed it, which
@@ -55,7 +55,7 @@ func (w *writer) actual(s string, threw bool) {
 		w.text(s)
 	default:
 		var tokens []extract.Token
-		for _, t := range extract.Tokens(s) {
+		for _, t := range extract.Tokens(s, "ts") {
 			// Values have no comments, but may have URLs.
 			if t.Kind != extract.TokenComment {
 				tokens = append(tokens, t)

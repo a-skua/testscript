@@ -140,3 +140,18 @@ func TestLongCasesAreBrokenInHTMLOnly(t *testing.T) {
 		t.Errorf("JSON case = %+v", c)
 	}
 }
+
+func TestCellsWrapOnlyLongLines(t *testing.T) {
+	long := `"` + strings.Repeat("a", 50) + `"`
+	for _, tt := range []struct{ in, want string }{
+		{"f(1)", `<td class="fits">`},
+		{"[" + long + ", 1]", `<td class="broken">`},
+		{long, "<td>"},
+	} {
+		w := &writer{}
+		w.expression(tt.in)
+		if !strings.HasPrefix(w.String(), tt.want) {
+			t.Errorf("%s: got %s, want %s", tt.in, w.String(), tt.want)
+		}
+	}
+}
