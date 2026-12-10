@@ -123,8 +123,13 @@ func (p *Plan) file(in Input) File {
 		f.Error = err.Error()
 		return f
 	}
+	var module setup
 	if m.Doc != nil {
-		d := p.doc(m, nil, *m.Doc, m.DocLine)
+		module = module.with(*m.Doc, m.DocLine)
+		for _, s := range m.Symbols {
+			module.used = module.used || hasTest(s.Doc)
+		}
+		d := p.doc(m, nil, *m.Doc, m.DocLine, module)
 		f.Doc = &d
 	}
 	for i := range m.Symbols {
@@ -135,39 +140,43 @@ func (p *Plan) file(in Input) File {
 			Exported:  s.Exported,
 			Signature: s.Signature,
 			Line:      s.Line,
-			Doc:       p.doc(m, s, s.Doc, s.DocLine),
+			Doc:       p.doc(m, s, s.Doc, s.DocLine, module.with(s.Doc, s.DocLine)),
 		})
 	}
 	return f
 }
 
-func (p *Plan) doc(m *extract.Module, sym *extract.Symbol, c jsdoc.Comment, docLine int) Doc {
-	d := Doc{Description: p.blocks(m, sym, c.Description, docLine), Tags: []Tag{}}
+func (p *Plan) doc(m *extract.Module, sym *extract.Symbol, c jsdoc.Comment, docLine int, pre setup) Doc {
+	d := Doc{Description: p.blocks(m, sym, c.Description, docLine, pre), Tags: []Tag{}}
 	for _, t := range c.Tags {
-		d.Tags = append(d.Tags, Tag{Name: t.Name, Head: t.Head, Blocks: p.blocks(m, sym, t.Body, docLine)})
+		d.Tags = append(d.Tags, Tag{Name: t.Name, Head: t.Head, Blocks: p.blocks(m, sym, t.Body, docLine, pre)})
 	}
 	return d
 }
 
-func (p *Plan) blocks(m *extract.Module, sym *extract.Symbol, sec jsdoc.Section, docLine int) []Block {
+func (p *Plan) blocks(m *extract.Module, sym *extract.Symbol, sec jsdoc.Section, docLine int, pre setup) []Block {
 	out := []Block{}
 	for _, b := range sec.Blocks {
 		blk := Block{Block: b, SourceLine: docLine + b.Line}
 		if b.Kind == "code" {
-			p.code(m, sym, &blk)
+			p.code(m, sym, &blk, pre)
 		}
 		out = append(out, blk)
 	}
 	return out
 }
 
-func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block) {
+func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block, pre setup) {
 	ext, ok := runnable[blk.Lang]
 	if !ok {
 		return
 	}
 	if blk.HasAttr("ignore") {
 		blk.Skip = "ignore"
+		return
+	}
+	if isPretest(blk.Block) {
+		pretest(blk, pre.used)
 		return
 	}
 	job := Job{
@@ -194,10 +203,13 @@ func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block) {
 				blk.Error = "the test block has no cases"
 			}
 			return
+		case pre.err != "":
+			blk.Error = pre.err
+			return
 		}
 		blk.Target = sym.Name
 		job.Kind = "cases"
-		job.Code, job.Lines = casesProgram(m, sym, blk.Cases, blk.SourceLine)
+		job.Code, job.Lines = casesProgram(m, sym, blk.Cases, blk.SourceLine, pre)
 	} else {
 		code, lines, err := snippetProgram(m, job, blk.Text, blk.SourceLine)
 		if err != nil {
@@ -277,7 +289,7 @@ func snippetProgram(m *extract.Module, job Job, code string, sourceLine int) (st
 	return imports + code + "\n", lines, nil
 }
 
-func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case, sourceLine int) (string, []int) {
+func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case, sourceLine int, pre setup) (string, []int) {
 	var b strings.Builder
 	var lines []int
 	emit := func(s string, line int) {
@@ -287,10 +299,27 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 		}
 	}
 	var extra []string
+	call := sym.Call
 	if sym.CallDefault {
 		extra = append(extra, "default as "+extract.DefaultImportName)
+	} else if name, _, _ := strings.Cut(call, "."); pre.declared[name] != 0 {
+		// The cases see the pretest block's name, but call the function.
+		extra = append(extra, name+" as "+targetImportName)
+		call = targetImportName + strings.TrimPrefix(sym.Call, name)
 	}
-	emit(importLine(m, map[string]bool{}, true, extra...), 0)
+	declared := map[string]bool{}
+	for name := range pre.declared {
+		declared[name] = true
+	}
+	emit(importLine(m, declared, true, extra...), 0)
+	for _, b := range pre.blocks {
+		for i, l := range strings.Split(b.text, "\n") {
+			emit(l+"\n", b.line+i)
+		}
+		// The next block may start with "(" or "[".
+		emit(";\n", 0)
+	}
+	emit(pre.markUsed(), 0)
 	emit(casesHarness, 0)
 	emit("await __testscript_run([\n", 0)
 	for _, c := range cases {
@@ -300,7 +329,7 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 			expected = "(" + c.Expected + "\n)"
 		}
 		emit(fmt.Sprintf("  { line: %d, throws: %t, run: () => %s(%s\n), expected: () => %s },\n",
-			c.Line, c.Throws, sym.Call, c.Args, expected), sourceLine+c.Line)
+			c.Line, c.Throws, call, c.Args, expected), sourceLine+c.Line)
 	}
 	emit("]);\n", 0)
 	return b.String(), lines
