@@ -146,7 +146,7 @@ func (w *writer) file(f fileView) {
 		w.badge(s.Status)
 		w.raw(fmt.Sprintf(`<span class="line">line %d</span></h3>`, s.Line), "\n")
 		w.raw(`<pre class="signature"><code>`)
-		w.text(s.Signature)
+		w.code(s.Signature)
 		w.raw("</code></pre>\n<div class=\"doc\">")
 		w.doc(s.Doc)
 		w.raw("</div>\n</article>\n")
@@ -235,7 +235,7 @@ func (w *writer) block(b blockView) {
 			w.expression(c.Call)
 			w.expression(c.Expected)
 			w.raw("<td>")
-			w.text(c.Actual)
+			w.actual(c.Actual, c.Expected == throws)
 			if c.Error != "" {
 				w.raw(`<div class="err">`)
 				w.text(c.Error)
@@ -246,7 +246,11 @@ func (w *writer) block(b blockView) {
 		w.raw("</tbody>\n</table>\n")
 	} else {
 		w.raw("<pre><code>")
-		w.text(b.Code)
+		if isScript(b.Lang) {
+			w.code(b.Code)
+		} else {
+			w.text(b.Code)
+		}
 		w.raw("</code></pre>\n")
 	}
 	for _, e := range b.CaseErrors {
@@ -278,7 +282,7 @@ func (w *writer) expression(s string) {
 	} else {
 		w.raw("<td>")
 	}
-	w.text(s)
+	w.expected(s)
 	w.raw("</td>")
 }
 

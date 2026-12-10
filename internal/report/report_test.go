@@ -124,7 +124,7 @@ func TestLongCasesAreBrokenInHTMLOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const broken = "{\n  first: &#34;aaaaaaaaaaaaaaaaaaaa&#34;,\n  second: &#34;bbbbbbbbbbbbbbbbbbbb&#34;\n}"
+	const broken = "{\n  first: <span class=\"tok-string\">&#34;aaaaaaaaaaaaaaaaaaaa&#34;</span>,\n  second: <span class=\"tok-string\">&#34;bbbbbbbbbbbbbbbbbbbb&#34;</span>\n}"
 	if want := `<td class="fits">f(` + broken + `)</td><td class="fits">` + broken + "</td>"; !strings.Contains(out.Content, want) {
 		t.Errorf("HTML lacks %q", want)
 	}

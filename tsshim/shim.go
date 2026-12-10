@@ -33,6 +33,7 @@ var (
 	GetLeadingCommentRanges   = scanner.GetLeadingCommentRanges
 	SkipTrivia                = scanner.SkipTrivia
 	IsIdentifier              = ast.IsIdentifier
+	NewScanner                = scanner.NewScanner
 )
 
 const (
@@ -90,4 +91,57 @@ const (
 	KindArrayBindingPattern      = ast.KindArrayBindingPattern
 	KindBindingElement           = ast.KindBindingElement
 	KindOmittedExpression        = ast.KindOmittedExpression
+
+	// Tokens.
+	TokenFlagsUnterminated            = ast.TokenFlagsUnterminated
+	KindUnknown                       = ast.KindUnknown
+	KindEndOfFile                     = ast.KindEndOfFile
+	KindSlashToken                    = ast.KindSlashToken
+	KindSlashEqualsToken              = ast.KindSlashEqualsToken
+	KindOpenBraceToken                = ast.KindOpenBraceToken
+	KindCloseBraceToken               = ast.KindCloseBraceToken
+	KindCloseParenToken               = ast.KindCloseParenToken
+	KindCloseBracketToken             = ast.KindCloseBracketToken
+	KindDotToken                      = ast.KindDotToken
+	KindQuestionDotToken              = ast.KindQuestionDotToken
+	KindColonToken                    = ast.KindColonToken
+	KindBarToken                      = ast.KindBarToken
+	KindAmpersandToken                = ast.KindAmpersandToken
+	KindLessThanToken                 = ast.KindLessThanToken
+	KindEqualsGreaterThanToken        = ast.KindEqualsGreaterThanToken
+	KindCommaToken                    = ast.KindCommaToken
+	KindNumericLiteral                = ast.KindNumericLiteral
+	KindBigIntLiteral                 = ast.KindBigIntLiteral
+	KindStringLiteral                 = ast.KindStringLiteral
+	KindRegularExpressionLiteral      = ast.KindRegularExpressionLiteral
+	KindNoSubstitutionTemplateLiteral = ast.KindNoSubstitutionTemplateLiteral
+	KindTemplateHead                  = ast.KindTemplateHead
+	KindTemplateTail                  = ast.KindTemplateTail
+	KindThisKeyword                   = ast.KindThisKeyword
+	KindSuperKeyword                  = ast.KindSuperKeyword
+	KindNullKeyword                   = ast.KindNullKeyword
+	KindTrueKeyword                   = ast.KindTrueKeyword
+	KindFalseKeyword                  = ast.KindFalseKeyword
+	KindUndefinedKeyword              = ast.KindUndefinedKeyword
+	KindAnyKeyword                    = ast.KindAnyKeyword
+	KindBooleanKeyword                = ast.KindBooleanKeyword
+	KindNeverKeyword                  = ast.KindNeverKeyword
+	KindNumberKeyword                 = ast.KindNumberKeyword
+	KindObjectKeyword                 = ast.KindObjectKeyword
+	KindStringKeyword                 = ast.KindStringKeyword
+	KindSymbolKeyword                 = ast.KindSymbolKeyword
+	KindUnknownKeyword                = ast.KindUnknownKeyword
+	KindBigIntKeyword                 = ast.KindBigIntKeyword
+	KindAsKeyword                     = ast.KindAsKeyword
+	KindAsyncKeyword                  = ast.KindAsyncKeyword
+	KindAwaitKeyword                  = ast.KindAwaitKeyword
+	KindOfKeyword                     = ast.KindOfKeyword
+	KindReadonlyKeyword               = ast.KindReadonlyKeyword
+	KindIsKeyword                     = ast.KindIsKeyword
+	KindSatisfiesKeyword              = ast.KindSatisfiesKeyword
+	KindFirstKeyword                  = ast.KindFirstKeyword
+	KindLastKeyword                   = ast.KindLastKeyword
+	KindLastReservedWord              = ast.KindLastReservedWord
+	KindFirstLiteralToken             = ast.KindFirstLiteralToken
+	KindLastLiteralToken              = ast.KindLastLiteralToken
 )
