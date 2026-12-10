@@ -57,6 +57,8 @@ export function add(a: number, b: number): number {
   - 戻り値が Promise なら await してから比較します
   - 期待値に `throws` と書くと「例外を投げる（reject する）こと」を期待します
   - `//` で始まる行はコメント
+  - ケースは 1 行で書きます。長い引数と期待値は、`test.html`
+    の表では配列・オブジェクト・引数の区切りで改行して表示します
   - 比較は deep
     equal（プロトタイプ・Map・Set・Date・RegExp・URL・ArrayBuffer・NaN
     対応）。`#x` のようなプライベートフィールドは外から読めないので比較しません

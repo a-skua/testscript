@@ -280,7 +280,7 @@ dl.params dd p {
   border: 1px solid var(--line);
   border-radius: 6px;
   margin: 10px 0;
-  overflow: hidden;
+  overflow: auto hidden;
 }
 .code.fail {
   border-color: var(--fail);
@@ -347,6 +347,12 @@ table.cases td {
   white-space: pre-wrap;
   word-break: break-word;
 }
+table.cases td.fits {
+  white-space: pre;
+}
+table.cases td:last-child {
+  min-width: 240px;
+}
 table.cases tr:last-child td {
   border-bottom: none;
 }
@@ -375,7 +381,7 @@ table.cases .err {
 
 @media (max-width: 800px) {
   .layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   nav {
     position: static;

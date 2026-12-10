@@ -115,3 +115,28 @@ func TestCaseErrorsCount(t *testing.T) {
 		t.Errorf("summary = %+v, want %+v", out.Summary, want)
 	}
 }
+
+func TestLongCasesAreBrokenInHTMLOnly(t *testing.T) {
+	const arg = `{ first: "aaaaaaaaaaaaaaaaaaaa", second: "bbbbbbbbbbbbbbbbbbbb" }`
+	p := plan.Build([]plan.Input{{Path: "/w/f.ts", Text: "/**\n * ```test\n * (" + arg + "): " + arg + "\n * ```\n */\nexport function f(a: unknown) { return a; }\n"}})
+	results := []Result{{ID: "job1", Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"x"}]` + "\n"}}
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const broken = "{\n  first: &#34;aaaaaaaaaaaaaaaaaaaa&#34;,\n  second: &#34;bbbbbbbbbbbbbbbbbbbb&#34;\n}"
+	if want := `<td class="fits">f(` + broken + `)</td><td class="fits">` + broken + "</td>"; !strings.Contains(out.Content, want) {
+		t.Errorf("HTML lacks %q", want)
+	}
+	out, err = Render(p, results, Meta{Root: "/w"}, Options{Format: FormatJSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got jsonReport
+	if err := json.Unmarshal([]byte(out.Content), &got); err != nil {
+		t.Fatal(err)
+	}
+	if c := got.Files[0].Blocks[0].Cases[0]; c.Call != "f("+arg+")" || c.Expected != arg {
+		t.Errorf("JSON case = %+v", c)
+	}
+}
