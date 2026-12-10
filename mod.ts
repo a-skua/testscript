@@ -26,9 +26,11 @@ import { availableParallelism } from "node:os";
 import process from "node:process";
 import {
   createRunner,
+  forEachConcurrently,
   hostRuntime,
   type Program,
   removeProgram,
+  resolvePath,
   type Runner,
   type Runtime,
   writeProgram,
@@ -42,6 +44,7 @@ import {
   type Summary,
 } from "./src/wasm.ts";
 
+export { resolvePath };
 export type { Failure, Format, Runtime, Summary };
 
 /** Options of {@link testscript}. */
@@ -78,7 +81,7 @@ export interface Options {
    * `node_modules/.bin/tsc`, then `tsc` on the `PATH`.
    */
   tsc?: string;
-  /** How many examples run at the same time. */
+  /** How many examples run at the same time: a positive integer. */
   concurrency?: number;
   /** Time limit of one example in milliseconds. Defaults to 60 000. */
   timeoutMs?: number;
@@ -105,17 +108,6 @@ export interface Report {
 const SOURCE_EXT = /\.(ts|tsx|mts|js|jsx|mjs)$/;
 const SKIP_FILE = /(\.d\.ts|[._]test\.(ts|tsx|mts|js|jsx|mjs))$|^\.testscript-/;
 const SKIP_DIR = new Set(["node_modules", "vendor", "coverage"]);
-
-/** Turns `p` into an absolute, normalized, slash-separated path. */
-export function resolvePath(cwd: string, p: string): string {
-  const base = cwd.replaceAll("\\", "/").replace(/\/?$/, "/");
-  const s = p.replaceAll("\\", "/");
-  const url = new URL(
-    encodeURI(s),
-    s.startsWith("/") ? "file:///" : new URL(encodeURI(base), "file:///"),
-  );
-  return decodeURIComponent(url.pathname).replace(/(.)\/$/, "$1");
-}
 
 async function collect(path: string, out: string[], explicit: boolean) {
   const st = await stat(path);
@@ -146,7 +138,12 @@ function basename(p: string): string {
  * Documents and tests the given files, then writes the report.
  */
 export async function testscript(options: Options = {}): Promise<Report> {
-  const cwd = resolvePath("/", options.cwd ?? process.cwd());
+  const concurrency = options.concurrency ??
+    Math.max(1, Math.min(8, availableParallelism()));
+  if (!Number.isInteger(concurrency) || concurrency < 1) {
+    throw new Error("testscript: concurrency must be a positive integer");
+  }
+  const cwd = resolvePath(process.cwd(), options.cwd ?? ".");
   const format = options.format ??
     (options.output?.toLowerCase().endsWith(".json") ? "json" : "html");
   const output = options.output ?? `test.${format}`;
@@ -174,8 +171,7 @@ export async function testscript(options: Options = {}): Promise<Report> {
   const results = await runJobs(plan.jobs, {
     cwd,
     runner,
-    concurrency: options.concurrency ??
-      Math.max(1, Math.min(8, availableParallelism())),
+    concurrency,
     timeoutMs,
     onResult: options.onResult,
   });
@@ -217,16 +213,10 @@ async function runJobs(jobs: Job[], opts: RunOptions): Promise<JobResult[]> {
     for (const w of written) if (w.status === "rejected") throw w.reason;
     // Type check every program at once, then run them without checking.
     const typeErrors = await opts.runner.check(programs, opts.concurrency);
-    let next = 0;
-    const worker = async () => {
-      while (next < programs.length) {
-        const i = next++;
-        const p = programs[i];
-        results[i] = await runJob(p, typeErrors.get(p.file), opts);
-        opts.onResult?.(p.job, results[i]);
-      }
-    };
-    await Promise.all(Array.from({ length: opts.concurrency }, worker));
+    await forEachConcurrently(programs, opts.concurrency, async (p, i) => {
+      results[i] = await runJob(p, typeErrors.get(p.file), opts);
+      opts.onResult?.(p.job, results[i]);
+    });
   } finally {
     await Promise.all(programs.map(removeProgram));
   }
@@ -267,8 +257,9 @@ function tidyOutput(s: string, file: string, job: Job, cwd: string): string {
   const shown = relative(cwd, job.file);
   const escaped = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const name = basename(file);
+  const url = encodeURI(file).replace(/[?#]/g, encodeURIComponent);
   const loc = new RegExp(
-    `(?:file://)?(?:${escaped(encodeURI(file))}|${escaped(file)}|${
+    `(?:file://)?(?:${escaped(url)}|${escaped(file)}|${
       escaped(name)
     })(?::(\\d+)(?::(\\d+))?|\\((\\d+),(\\d+)\\))?`,
     "g",

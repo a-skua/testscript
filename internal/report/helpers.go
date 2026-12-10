@@ -18,12 +18,13 @@ type caseResult struct {
 }
 
 // splitResults removes the result line a "cases" job prints from its stdout
-// and decodes it.
+// and decodes it. The tested code may have left an unfinished line before it.
 func splitResults(stdout string) (string, []caseResult) {
 	var kept []string
 	var results []caseResult
 	for _, l := range strings.SplitAfter(stdout, "\n") {
-		if rest, ok := strings.CutPrefix(l, plan.ResultMarker); ok {
+		if before, rest, ok := strings.Cut(l, plan.ResultMarker); ok {
+			kept = append(kept, before)
 			var rs []caseResult
 			if json.Unmarshal([]byte(strings.TrimSpace(rest)), &rs) == nil {
 				results = append(results, rs...)

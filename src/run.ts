@@ -6,8 +6,10 @@
  * @module
  */
 
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { access, rm, writeFile } from "node:fs/promises";
+import { posix } from "node:path";
 import process from "node:process";
 import type { Job } from "./wasm.ts";
 
@@ -50,23 +52,105 @@ export function exec(
     let stdout = "", stderr = "", timedOut = false, settled = false;
     child.stdout.setEncoding("utf8").on("data", (s: string) => stdout += s);
     child.stderr.setEncoding("utf8").on("data", (s: string) => stderr += s);
-    const timer = opts.timeoutMs === undefined ? undefined : setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGKILL");
-    }, opts.timeoutMs);
+    const finish = (code: number | null) => {
+      clearTimeout(timer);
+      if (settled) return;
+      settled = true;
+      resolve({ code: code ?? 1, stdout, stderr, timedOut });
+    };
+    const timer = opts.timeoutMs === undefined
+      ? undefined
+      : setTimeout(async () => {
+        timedOut = true;
+        const running = child.exitCode === null && child.signalCode === null;
+        const pids = running && child.pid ? await descendants(child.pid) : [];
+        child.kill("SIGKILL");
+        for (const pid of pids) {
+          try {
+            process.kill(pid, "SIGKILL");
+          } catch {
+            // It has exited already.
+          }
+        }
+        // "close" waits for every process that inherited the pipes. Do not
+        // depend on it: one may have escaped.
+        setTimeout(() => {
+          if (settled) return;
+          finish(child.exitCode);
+          child.stdout.destroy();
+          child.stderr.destroy();
+        }, 500);
+      }, opts.timeoutMs);
     child.on("error", (e) => {
       clearTimeout(timer);
       if (settled) return;
       settled = true;
       reject(new Error(`testscript: cannot run ${cmd}: ${e.message}`));
     });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      if (settled) return;
-      settled = true;
-      resolve({ code: code ?? 1, stdout, stderr, timedOut });
-    });
+    child.on("close", finish);
   });
+}
+
+/**
+ * The processes started by `pid`, directly or not. Empty when `ps` is not
+ * available. (A process group would do too, but then Ctrl+C would no longer
+ * reach the examples.)
+ */
+function descendants(pid: number): Promise<number[]> {
+  return new Promise((resolve) => {
+    execFile(
+      "ps",
+      ["-A", "-o", "pid=,ppid="],
+      { timeout: 2000 },
+      (error, stdout) => {
+        if (error) return resolve([]);
+        const rows = String(stdout).trim().split("\n").map((l) =>
+          l.trim().split(/\s+/).map(Number)
+        );
+        const found = [pid];
+        for (const parent of found) {
+          for (const [p, pp] of rows) if (pp === parent) found.push(p);
+        }
+        resolve(found.slice(1));
+      },
+    );
+  });
+}
+
+/**
+ * Calls `fn` for every item, `concurrency` at a time. After a failure no more
+ * items are started, and it rejects once the running ones have finished, so
+ * that the caller can clean up.
+ */
+export async function forEachConcurrently<T>(
+  items: T[],
+  concurrency: number,
+  fn: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  const errors: unknown[] = [];
+  const worker = async () => {
+    while (next < items.length && errors.length === 0) {
+      const i = next++;
+      try {
+        await fn(items[i], i);
+      } catch (e) {
+        errors.push(e);
+      }
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, items.length) }, worker),
+  );
+  if (errors.length > 0) throw errors[0];
+}
+
+/**
+ * A name for a temporary file that no other call of testscript uses, in this
+ * process or another.
+ */
+function tempName(suffix: string): string {
+  return `.testscript-${process.pid}-${randomUUID().slice(0, 8)}-${suffix}`;
 }
 
 /** How to run the jobs. */
@@ -130,6 +214,15 @@ async function runChecked(
   const res = await run();
   if (!typeErrors) return res;
   return { ...res, code: res.code || 1, stderr: typeErrors + res.stderr };
+}
+
+/** Turns `p` into an absolute, normalized, slash-separated path. */
+export function resolvePath(cwd: string, p: string): string {
+  return posix.resolve(
+    "/",
+    cwd.replaceAll("\\", "/"),
+    p.replaceAll("\\", "/"),
+  );
 }
 
 function basename(p: string): string {
@@ -372,8 +465,10 @@ interface Tsc {
 }
 
 async function findTsc(opts: RunnerOptions): Promise<Tsc> {
-  const cmd = opts.tsc ?? await findUp(opts.cwd, "node_modules/.bin/tsc") ??
+  let cmd = opts.tsc ?? await findUp(opts.cwd, "node_modules/.bin/tsc") ??
     "tsc";
+  // tsc runs in the directories of the documented files, not in the cwd.
+  if (/[\\/]/.test(cmd)) cmd = resolvePath(opts.cwd, cmd);
   const help =
     "install TypeScript 5.0 or later (npm i -D typescript), pass --tsc <path>, or pass --no-check";
   let line: string;
@@ -465,26 +560,21 @@ async function nodeRunner(
         if (!isTS(file)) continue;
         groups.set(job.dir, [...groups.get(job.dir) ?? [], file]);
       }
-      const queue = [...groups].map(([dir, files], i) => ({ dir, files, i }));
-      const worker = async () => {
-        for (let g = queue.shift(); g; g = queue.shift()) {
-          const configFile =
-            `${g.dir}/.testscript-${process.pid}-check${g.i}.tsconfig.json`;
-          const res = await check(
-            tsc,
-            g.dir,
-            g.files,
-            configFile,
-            opts.timeoutMs * g.files.length,
-          );
-          if (res.timedOut) continue;
-          const found = res.code === 0
-            ? new Map(g.files.map((f) => [f, ""]))
-            : attribute(res.stdout + res.stderr, g.files, TSC_ERRORS);
-          for (const [f, e] of found ?? []) errors.set(f, e && `${e}\n`);
-        }
-      };
-      await Promise.all(Array.from({ length: concurrency }, worker));
+      await forEachConcurrently([...groups], concurrency, async (group) => {
+        const [dir, files] = group;
+        const res = await check(
+          tsc,
+          dir,
+          files,
+          `${dir}/${tempName("check.tsconfig.json")}`,
+          opts.timeoutMs * files.length,
+        );
+        if (res.timedOut) return;
+        const found = res.code === 0
+          ? new Map(files.map((f) => [f, ""]))
+          : attribute(res.stdout + res.stderr, files, TSC_ERRORS);
+        for (const [f, e] of found ?? []) errors.set(f, e && `${e}\n`);
+      });
       return errors;
     },
     async run(job, file, typeErrors) {
@@ -520,8 +610,7 @@ export async function writeProgram(
 ): Promise<Program> {
   // The program sits next to the documented file so that relative imports
   // (and the import of the file itself) resolve like they would there.
-  const name = `.testscript-${process.pid}-${job.id}${runner.ext(job.ext)}`;
-  const file = `${job.dir}/${name}`;
+  const file = `${job.dir}/${tempName(job.id + runner.ext(job.ext))}`;
   await writeFile(file, job.code);
   return { job, file };
 }

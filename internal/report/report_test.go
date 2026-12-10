@@ -97,3 +97,21 @@ func TestRenderJSON(t *testing.T) {
 		t.Error("unknown format: no error")
 	}
 }
+
+func TestSplitResultsAfterUnfinishedLine(t *testing.T) {
+	stdout, results := splitResults("a\nprogress" + plan.ResultMarker + `[{"line":0,"pass":true}]` + "\nb\n")
+	if stdout != "a\nprogressb\n" || len(results) != 1 || !results[0].Pass {
+		t.Errorf("splitResults() = %q, %+v", stdout, results)
+	}
+}
+
+func TestCaseErrorsCount(t *testing.T) {
+	p := plan.Build([]plan.Input{{Path: "/w/f.ts", Text: "/**\n * ```test\n * (1 2): 3\n * (3 4): 5\n * ```\n */\nexport function f() {}\n"}})
+	out, err := Render(p, nil, Meta{Root: "/w"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Summary{Failed: 1, CasesFailed: 2}); out.Summary != want {
+		t.Errorf("summary = %+v, want %+v", out.Summary, want)
+	}
+}

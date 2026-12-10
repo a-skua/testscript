@@ -97,6 +97,9 @@ export function parseArgs(argv: string[]): Args {
       case "-j":
       case "--jobs":
         args.jobs = number();
+        if (!Number.isInteger(args.jobs)) {
+          throw new Error(`${a} needs a positive integer`);
+        }
         break;
       case "-f":
       case "--format": {

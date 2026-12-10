@@ -60,15 +60,22 @@ func TestBuild(t *testing.T) {
 
 	snippet := p.Jobs[1]
 	// add is imported by the snippet itself, so only Opts is added.
-	if !strings.HasPrefix(snippet.Code, `import { type Opts } from "./math.ts";`+"\n"+`import { add } from "./math.ts";`) {
+	if !strings.HasPrefix(snippet.Code, "// @ts-ignore: unused imports\n"+`import { type Opts } from "./math.ts";`+"\n"+`import { add } from "./math.ts";`) {
 		t.Errorf("snippet code:\n%s", snippet.Code)
 	}
-	if snippet.Lines[1] != 10 || snippet.Lines[2] != 11 {
+	if snippet.Lines[2] != 10 || snippet.Lines[3] != 11 {
 		t.Errorf("snippet lines = %v", snippet.Lines)
 	}
 
 	ignored := blocks[len(blocks)-1]
 	if ignored.Skip != "ignore" || ignored.Job != "" {
 		t.Errorf("ignored block = %+v", ignored)
+	}
+}
+
+func TestImportSpecifier(t *testing.T) {
+	p := Build([]Input{{Path: "/w/a#b?c%20日本.ts", Text: src}})
+	if want := `from "./a%23b%3Fc%2520日本.ts";`; !strings.Contains(p.Jobs[0].Code, want) {
+		t.Errorf("program lacks %s:\n%s", want, p.Jobs[0].Code)
 	}
 }

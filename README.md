@@ -51,7 +51,9 @@ export function add(a: number, b: number): number {
   - 戻り値が Promise なら await してから比較します
   - 期待値に `throws` と書くと「例外を投げる（reject する）こと」を期待します
   - `//` で始まる行はコメント
-  - 比較は deep equal（プロトタイプ・Map・Set・Date・RegExp・NaN 対応）
+  - 比較は deep
+    equal（プロトタイプ・Map・Set・Date・RegExp・URL・ArrayBuffer・NaN
+    対応）。`#x` のようなプライベートフィールドは外から読めないので比較しません
   - 対象にできるのは export された関数・関数を代入した変数・static
     メソッド。インスタンスメソッドは `ts` ブロックで書いてください
   - 1
@@ -209,6 +211,8 @@ node node_modules/@askua/testscript/cli.js src
   では動きません。`-- --experimental-transform-types`
   を渡すか、消せる構文で書いてください。
 - `tsx` / `jsx` ブロックは Node.js では実行できません。
+- ファイル名に `#` `?` `%` を含むファイルは tsc が import を解決できないので、
+  `--no-check` が必要です。
 - `node cli.ts` 自体の起動時に Node.js の type stripping の ExperimentalWarning
   が出ます。気になる場合は `node --disable-warning=ExperimentalWarning cli.ts`
   で起動してください（`deno task test:node` はこの形です）。
@@ -246,8 +250,9 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
 - Wasm からはプロセスを起動できないので、スニペットの実行はホスト (Deno /
   Node.js) が担当します。
   実行用ファイルはドキュメント対象ファイルと同じディレクトリに
-  `.testscript-<pid>-<job>.ts` として一時的に書き、終了後に削除します（相対
-  import をそのまま解決させるため）。
+  `.testscript-<pid>-<乱数>-<job>.ts`
+  として一時的に書き、終了後に削除します（相対 import
+  をそのまま解決させるため）。
 - **型チェックはまとめて 1 回**: 全ジョブのプログラムを書き出してから、deno では
   `deno check` を 1 回、node ではディレクトリごとに `tsc` を 1
   回実行し、各ジョブは型チェックなしで実行します。エラーは生成ファイルごとに

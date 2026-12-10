@@ -61,7 +61,8 @@ JSDoc に書いたコードブロックをテストとして実行し、ドキ�
 - `//` で始まる行はコメント。
 - 戻り値が Promise なら await してから比較。
 - 期待値が `throws` なら、例外を投げる（reject する）ことを期待する。
-- 比較は deep equal（プロトタイプ、Map、Set、Date、RegExp、NaN を考慮）。
+- 比較は deep equal（プロトタイプ、Map、Set、Date、RegExp、URL、
+  ArrayBuffer、NaN を考慮。Map のキーと Set の要素も構造で比較）。
 - 対象: export された関数、関数を代入した export 変数、export されたクラスの static
   メソッド。インスタンスメソッドと非 export 関数は対象外（ブロックのエラー）。
 - 構文エラーの行はその行だけ caseErrors として報告し、他のケースは実行する
@@ -119,9 +120,9 @@ Core が返すジョブ（`Job`）:
 | `file` `line` | ブロックの位置                                            |
 
 - プログラムはドキュメント対象と同じディレクトリに
-  `.testscript-<pid>-<jobid><ext>` として書き、実行後に削除する（相対 import を
+  `.testscript-<pid>-<乱数>-<jobid><ext>` として書き、実行後に削除する（相対 import を
   そのまま解決させるため）。
-- `cases` ジョブは `\x00testscript:result:` で始まる 1 行に結果を JSON で出力する。
+- `cases` ジョブは `\x00testscript:result:` に続けて、結果を 1 行の JSON で出力する。
 - 生成プログラムは Deno と Node.js の両方で動くように作る。
 
 ### 3.4 実行（ランタイム）

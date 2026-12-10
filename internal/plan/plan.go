@@ -229,6 +229,10 @@ func checkSyntax(dir string, cases []testblock.Case, errs []testblock.Error) ([]
 	return ok, errs
 }
 
+// specifierEscaper escapes what a module specifier, being a URL, would not
+// take as part of the file name.
+var specifierEscaper = strings.NewReplacer("%", "%25", "#", "%23", "?", "%3F")
+
 // importLine imports every export of m that the program does not declare
 // itself, the way `deno test --doc` does.
 func importLine(m *extract.Module, declared map[string]bool, typesAllowed bool, extra ...string) string {
@@ -250,7 +254,13 @@ func importLine(m *extract.Module, declared map[string]bool, typesAllowed bool, 
 	if len(names) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("import { %s } from %q;\n", strings.Join(names, ", "), "./"+path.Base(m.Path))
+	line := fmt.Sprintf("import { %s } from %q;\n", strings.Join(names, ", "), "./"+specifierEscaper.Replace(path.Base(m.Path)))
+	if typesAllowed {
+		// Few programs use every import, which noUnusedLocals rejects. An
+		// import that is really wrong still fails at run time.
+		line = "// @ts-ignore: unused imports\n" + line
+	}
+	return line
 }
 
 func snippetProgram(m *extract.Module, job Job, code string, sourceLine int) (string, []int, error) {
@@ -303,8 +313,29 @@ type __TestscriptInspect = (v: unknown, options: Record<string, unknown>) => str
 const __testscript_host = globalThis as unknown as {
   Deno?: { inspect: __TestscriptInspect; exitCode: number };
   process?: { exitCode?: number };
+  URL?: new (url: string) => object;
 };
 type __TestscriptCase = { line: number; throws: boolean; run: () => unknown; expected: () => unknown };
+
+// The bytes of an object that does not have them as properties.
+function __testscript_bytes(v: object): Uint8Array | undefined {
+  if (v instanceof DataView) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  if (v instanceof ArrayBuffer || Object.prototype.toString.call(v) === "[object SharedArrayBuffer]") {
+    return new Uint8Array(v as ArrayBuffer);
+  }
+  return undefined;
+}
+
+// Whether each entry of a equals a different entry of b, in any order.
+function __testscript_equal_entries(a: unknown[], b: unknown[], seen: Map<object, object>): boolean {
+  const rest = [...b];
+  return a.every((x) => {
+    // A failed attempt must not leave its assumptions in seen.
+    const i = rest.findIndex((y) => __testscript_equal(x, y, new Map(seen)));
+    if (i >= 0) rest.splice(i, 1);
+    return i >= 0;
+  });
+}
 
 function __testscript_equal(a: unknown, b: unknown, seen = new Map<object, object>()): boolean {
   if (Object.is(a, b)) return true;
@@ -314,17 +345,23 @@ function __testscript_equal(a: unknown, b: unknown, seen = new Map<object, objec
   seen.set(a, b);
   if (a instanceof Date) return a.getTime() === (b as Date).getTime();
   if (a instanceof RegExp) return String(a) === String(b);
+  if (a instanceof Number || a instanceof String || a instanceof Boolean) return Object.is(a.valueOf(), b.valueOf());
+  if (__testscript_host.URL && a instanceof __testscript_host.URL) return String(a) === String(b);
+  const bytes = __testscript_bytes(a), others = __testscript_bytes(b);
+  if (bytes && others) return bytes.length === others.length && bytes.every((x, i) => x === others[i]);
   if (a instanceof Map) {
     const m = b as Map<unknown, unknown>;
     if (a.size !== m.size) return false;
-    for (const [k, v] of a) if (!m.has(k) || !__testscript_equal(v, m.get(k), seen)) return false;
-    return true;
+    const isObject = ([k]: [unknown, unknown]) => typeof k === "object" && k !== null;
+    for (const e of a) if (!isObject(e) && (!m.has(e[0]) || !__testscript_equal(e[1], m.get(e[0]), seen))) return false;
+    return __testscript_equal_entries([...a].filter(isObject), [...m].filter(isObject), seen);
   }
   if (a instanceof Set) {
     const s = b as Set<unknown>;
     if (a.size !== s.size) return false;
-    for (const v of a) if (!s.has(v)) return false;
-    return true;
+    const isObject = (v: unknown) => typeof v === "object" && v !== null;
+    for (const v of a) if (!isObject(v) && !s.has(v)) return false;
+    return __testscript_equal_entries([...a].filter(isObject), [...s].filter(isObject), seen);
   }
   const ka = Reflect.ownKeys(a), kb = Reflect.ownKeys(b);
   if (ka.length !== kb.length) return false;

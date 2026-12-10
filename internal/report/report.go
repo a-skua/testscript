@@ -318,6 +318,7 @@ func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
 	case b.Job == "":
 		if len(b.CaseErrors) > 0 {
 			r.summary.Failed++
+			r.summary.CasesFailed += len(b.CaseErrors)
 			markFail(b.CaseErrors[0].Error())
 		}
 		return bv

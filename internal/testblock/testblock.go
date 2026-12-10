@@ -14,6 +14,8 @@ package testblock
 import (
 	"fmt"
 	"strings"
+
+	"github.com/a-skua/testscript/internal/extract"
 )
 
 // Case is one line of a test block.
@@ -65,7 +67,11 @@ func parseLine(t string) (Case, string) {
 	if !strings.HasPrefix(t, "(") {
 		return Case{}, "expected `(arguments): expected`"
 	}
-	end := matchParen(t)
+	end := extract.ArgumentsEnd(t)
+	if end < 0 {
+		// Not valid: find what was probably meant, for a better message.
+		end = matchParen(t)
+	}
 	if end < 0 {
 		return Case{}, "unbalanced parentheses"
 	}

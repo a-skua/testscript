@@ -60,6 +60,8 @@ const (
 	KindImportEqualsDecl     = ast.KindImportEqualsDeclaration
 	KindExportDeclaration    = ast.KindExportDeclaration
 	KindExportAssignment     = ast.KindExportAssignment
+	KindExpressionStatement  = ast.KindExpressionStatement
+	KindCallExpression       = ast.KindCallExpression
 	KindNamespaceImport      = ast.KindNamespaceImport
 	KindNamedImports         = ast.KindNamedImports
 	KindNamedExports         = ast.KindNamedExports

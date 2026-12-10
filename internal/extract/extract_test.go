@@ -140,3 +140,64 @@ func TestSameLineMemberDoc(t *testing.T) {
 		t.Errorf("symbols = %#v", m.Symbols)
 	}
 }
+
+func TestSeparateExports(t *testing.T) {
+	m, err := Parse("/w/m.ts", `export { before, C };
+/** d */
+function before() {}
+/** d */
+function renamed() {}
+/** d */
+const arrow = () => 1;
+/** d */
+class C { /** d */ static make() {} }
+/** d */
+function def() {}
+/** d */
+function typeOnly() {}
+/** d */
+function hidden() {}
+/** d */
+function other() {}
+interface Options {}
+interface Both {}
+const Both = 1;
+export { renamed as alias, arrow, Options, Both };
+export type { typeOnly };
+export { other } from "./other.ts";
+export default def;
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]struct {
+		call     string
+		exported bool
+	}{
+		"before":   {"before", true},
+		"renamed":  {"alias", true},
+		"arrow":    {"arrow", true},
+		"C":        {"", true},
+		"C.make":   {"C.make", true},
+		"def":      {DefaultImportName, true},
+		"typeOnly": {"", true},
+		"hidden":   {"", false},
+		"other":    {"", false},
+	}
+	if len(m.Symbols) != len(want) {
+		t.Errorf("got %d symbols, want %d", len(m.Symbols), len(want))
+	}
+	for _, s := range m.Symbols {
+		if w := want[s.Name]; s.Call != w.call || s.Exported != w.exported || s.CallDefault != (s.Name == "def") {
+			t.Errorf("%s: Call = %q, Exported = %t, CallDefault = %t, want %+v", s.Name, s.Call, s.Exported, s.CallDefault, w)
+		}
+	}
+	if !m.HasDefault {
+		t.Error("HasDefault = false")
+	}
+	for _, e := range m.Exports {
+		if wantType := e.Name == "Options" || e.Name == "typeOnly"; e.Type != wantType {
+			t.Errorf("export %s: Type = %t, want %t", e.Name, e.Type, wantType)
+		}
+	}
+}

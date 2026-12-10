@@ -40,3 +40,24 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestParseArguments(t *testing.T) {
+	for _, tt := range []struct{ line, args, expected string }{
+		{`(/[)]/): true`, `/[)]/`, `true`},
+		{`(/\(/g, 4 / 2): "/"`, `/\(/g, 4 / 2`, `"/"`},
+		{`(1 /* ): */): 1`, `1 /* ): */`, `1`},
+		{"(`${f(\"`\")})`): 1", "`${f(\"`\")})`", `1`},
+		{`((a: number): number => a): 1`, `(a: number): number => a`, `1`},
+		{`(x ? (a) : b): (c)`, `x ? (a) : b`, `(c)`},
+	} {
+		cases, errs := Parse(tt.line)
+		if len(errs) != 0 || len(cases) != 1 || cases[0].Args != tt.args || cases[0].Expected != tt.expected {
+			t.Errorf("Parse(%q) = %+v, %v", tt.line, cases, errs)
+		}
+	}
+	for _, line := range []string{`(1)(2): 3`, `(1), g(2): 3`, `(1); g(2): 3`, `(/[)/): 1`} {
+		if cases, errs := Parse(line); len(errs) != 1 {
+			t.Errorf("Parse(%q) = %+v, %v, want an error", line, cases, errs)
+		}
+	}
+}

@@ -195,6 +195,7 @@ func Parse(path, text string) (*Module, error) {
 	}
 
 	exports := map[string]bool{} // name -> type only
+	local := collectLocalExports(stmts)
 	for _, s := range stmts {
 		flags := s.ModifierFlags()
 		exported := flags&ts.ModifierFlagsExport != 0
@@ -205,7 +206,9 @@ func Parse(path, text string) (*Module, error) {
 
 		switch s.Kind {
 		case ts.KindExportDeclaration:
-			collectExportDeclaration(s, exports)
+			if collectExportDeclaration(s, exports, local.values) {
+				m.HasDefault = true
+			}
 			continue
 		case ts.KindExportAssignment:
 			m.HasDefault = true
@@ -234,7 +237,7 @@ func Parse(path, text string) (*Module, error) {
 				sym := Symbol{
 					Name:      names[0],
 					Kind:      "variable",
-					Exported:  exported,
+					Exported:  exported || local.exported[names[0]],
 					Signature: f.variableSignature(kw, d),
 					Line:      f.line(f.start(d)),
 					DocLine:   f.line(docPos),
@@ -243,7 +246,7 @@ func Parse(path, text string) (*Module, error) {
 				if init := d.Initializer(); init != nil && (init.Kind == ts.KindArrowFunction || init.Kind == ts.KindFunctionExpression) {
 					sym.Kind = "function"
 				}
-				setCall(&sym, names[0], exported, false)
+				setCall(&sym, names[0], local.importName(names[0], exported, false))
 				m.Symbols = append(m.Symbols, sym)
 			}
 			continue
@@ -258,27 +261,27 @@ func Parse(path, text string) (*Module, error) {
 			name = n.Text()
 		}
 		if exported && !isDefault {
-			exports[name] = kind == "interface" || kind == "type"
+			exports[name] = !local.values[name]
 		}
 		if raw, docPos, ok := f.docComment(s); ok {
 			sym := Symbol{
 				Name:      name,
 				Kind:      kind,
-				Exported:  exported,
+				Exported:  exported || local.exported[name],
 				Signature: f.signature(s),
 				Line:      f.line(f.start(s)),
 				DocLine:   f.line(docPos),
 				Doc:       jsdoc.Parse(raw),
 			}
 			if kind == "function" {
-				setCall(&sym, name, exported, isDefault)
+				setCall(&sym, name, local.importName(name, exported, isDefault))
 			} else {
 				sym.CallError = "a test block needs a function, but " + name + " is " + article(kind) + " " + kind
 			}
 			m.Symbols = append(m.Symbols, sym)
 		}
 		if s.Kind == ts.KindClassDeclaration {
-			m.Symbols = append(m.Symbols, f.members(s, name, exported, isDefault)...)
+			m.Symbols = append(m.Symbols, f.members(s, name, exported || local.exported[name], local.importName(name, exported, isDefault))...)
 		}
 	}
 
@@ -289,15 +292,95 @@ func Parse(path, text string) (*Module, error) {
 	return m, nil
 }
 
-func setCall(sym *Symbol, name string, exported, isDefault bool) {
-	switch {
-	case isDefault:
+// localExports is what the module's statements say about its own
+// declarations, wherever they are: `export { f }` may come before or after f.
+type localExports struct {
+	// values are the declared names that exist at run time.
+	values map[string]bool
+	// exported are the names exported by a separate statement.
+	exported map[string]bool
+	// as is the name to import such an export by ("default" for the default
+	// export), unless it is exported only as a type.
+	as map[string]string
+}
+
+func collectLocalExports(stmts []*ts.Node) localExports {
+	l := localExports{values: map[string]bool{}, exported: map[string]bool{}, as: map[string]string{}}
+	export := func(name, as string, typeOnly bool) {
+		l.exported[name] = true
+		// Any name will do, but a named export needs no extra import.
+		if prev, ok := l.as[name]; !typeOnly && (!ok || prev == "default") {
+			l.as[name] = as
+		}
+	}
+	for _, s := range stmts {
+		switch s.Kind {
+		case ts.KindVariableStatement:
+			for _, d := range s.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes {
+				for _, n := range bindingNames(d.Name()) {
+					l.values[n] = true
+				}
+			}
+		case ts.KindFunctionDeclaration, ts.KindClassDeclaration, ts.KindEnumDeclaration, ts.KindModuleDeclaration:
+			if n := s.Name(); n != nil {
+				l.values[n.Text()] = true
+			}
+		case ts.KindInterfaceDeclaration, ts.KindTypeAliasDeclaration:
+			if n := s.Name(); !l.values[n.Text()] {
+				l.values[n.Text()] = false
+			}
+		case ts.KindExportAssignment: // export default f
+			if e := s.Expression(); e != nil && e.Kind == ts.KindIdentifier && !s.AsExportAssignment().IsExportEquals {
+				export(e.Text(), "default", false)
+			}
+		case ts.KindExportDeclaration: // export { f, g as h }
+			decl := s.AsExportDeclaration()
+			if decl.ModuleSpecifier != nil || decl.ExportClause == nil || decl.ExportClause.Kind != ts.KindNamedExports {
+				continue
+			}
+			for _, spec := range decl.ExportClause.Elements() {
+				if spec.Name().Kind == ts.KindIdentifier {
+					export(specifierLocalName(spec), spec.Name().Text(), decl.IsTypeOnly || spec.IsTypeOnly())
+				}
+			}
+		}
+	}
+	return l
+}
+
+// specifierLocalName is f in both `export { f }` and `export { f as g }`.
+func specifierLocalName(spec *ts.Node) string {
+	if n := spec.PropertyName(); n != nil {
+		return n.Text()
+	}
+	return spec.Name().Text()
+}
+
+// importName returns the name to import a declaration by: "default" for the
+// default export, "" when it is not exported. exported and isDefault are the
+// declaration's own modifiers.
+func (l localExports) importName(name string, exported, isDefault bool) string {
+	if exported && !isDefault {
+		return name
+	}
+	if as := l.as[name]; as != "" {
+		return as
+	}
+	if isDefault {
+		return "default"
+	}
+	return ""
+}
+
+func setCall(sym *Symbol, name, importName string) {
+	switch importName {
+	case "default":
 		sym.Call = DefaultImportName
 		sym.CallDefault = true
-	case exported:
-		sym.Call = name
-	default:
+	case "":
 		sym.CallError = name + " is not exported, so a test block cannot import it"
+	default:
+		sym.Call = importName
 	}
 }
 
@@ -319,7 +402,7 @@ func declarationKind(k ts.Kind) string {
 	return ""
 }
 
-func (f *file) members(class *ts.Node, className string, exported, isDefault bool) []Symbol {
+func (f *file) members(class *ts.Node, className string, exported bool, importName string) []Symbol {
 	var out []Symbol
 	for _, mem := range class.Members() {
 		raw, docPos, ok := f.docComment(mem)
@@ -368,7 +451,7 @@ func (f *file) members(class *ts.Node, className string, exported, isDefault boo
 		case flags&ts.ModifierFlagsPrivate != 0 || mem.Name().Kind == ts.KindPrivateIdentifier:
 			sym.CallError = sym.Name + " is private"
 		default:
-			setCall(&sym, className, exported, isDefault)
+			setCall(&sym, className, importName)
 			if sym.Call != "" {
 				sym.Call += "." + memName
 			}
@@ -413,11 +496,14 @@ func (f *file) variableSignature(kw string, d *ts.Node) string {
 	return kw + " " + text
 }
 
-func collectExportDeclaration(s *ts.Node, exports map[string]bool) {
+// collectExportDeclaration adds the names s exports to exports. values are
+// the module's declarations, false when only types. It reports whether s has
+// the default export.
+func collectExportDeclaration(s *ts.Node, exports, values map[string]bool) (hasDefault bool) {
 	decl := s.AsExportDeclaration()
 	clause := decl.ExportClause
 	if clause == nil {
-		return // export * from "...": not resolved
+		return false // export * from "...": not resolved
 	}
 	switch clause.Kind {
 	case ts.KindNamespaceExport:
@@ -426,11 +512,18 @@ func collectExportDeclaration(s *ts.Node, exports map[string]bool) {
 		for _, spec := range clause.Elements() {
 			name := spec.Name().Text()
 			if name == "default" {
+				hasDefault = true
 				continue
 			}
-			exports[name] = decl.IsTypeOnly || spec.IsTypeOnly()
+			typeOnly := decl.IsTypeOnly || spec.IsTypeOnly()
+			if decl.ModuleSpecifier == nil {
+				value, declared := values[specifierLocalName(spec)]
+				typeOnly = typeOnly || declared && !value
+			}
+			exports[name] = typeOnly
 		}
 	}
+	return hasDefault
 }
 
 // bindingNames returns the identifiers a binding name declares.
@@ -497,6 +590,30 @@ func DeclaredNames(path, code string) (map[string]bool, error) {
 		}
 	}
 	return names, nil
+}
+
+// ArgumentsEnd returns the index of the parenthesis closing the argument list
+// that text starts with, or -1 when the arguments are not valid.
+func ArgumentsEnd(text string) int {
+	const path, callee = "/__testscript_arguments.ts", "f"
+	f, err := parse(path, callee+text)
+	if err != nil || len(f.sf.Statements.Nodes) == 0 {
+		return -1
+	}
+	s := f.sf.Statements.Nodes[0]
+	if s.Kind != ts.KindExpressionStatement {
+		return -1
+	}
+	call := s.Expression()
+	if call.Kind != ts.KindCallExpression || call.Expression().Kind != ts.KindIdentifier {
+		return -1
+	}
+	// What follows is no valid code, and the parser may have recovered from
+	// errors in the arguments, so check the call alone.
+	if SyntaxError(path, f.text[:call.End()]) != "" {
+		return -1
+	}
+	return call.End() - len(callee) - 1
 }
 
 // SyntaxError returns the first syntax error of code, or "".
