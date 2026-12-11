@@ -9,9 +9,14 @@
  * ```
  *
  * Paths are files or directories, the current directory by default. All of
- * them go into one report. Directories are searched for `.ts`, `.tsx`, `.mts`,
- * `.js`, `.jsx` and `.mjs` files, except tests, `*.d.ts`, hidden files and
- * `node_modules`, `vendor` and `coverage`.
+ * them go into one report.
+ *
+ * - A file given is documented, whatever its name.
+ * - A directory given is searched for `.ts`, `.tsx`, `.mts`, `.js`, `.jsx`
+ *   and `.mjs` files, except `*.d.ts`, tests (`*_test.*`, `*.test.*`) and
+ *   hidden files, and leaves out hidden directories and `node_modules`,
+ *   `vendor` and `coverage`. Within a directory, names are taken in sorted
+ *   order.
  *
  * | Option                 | Meaning                                                                        |
  * | ---------------------- | ------------------------------------------------------------------------------ |
@@ -100,9 +105,23 @@ interface Args {
  * ```test
  * ([]): { paths: [], quiet: false, check: true, runtimeFlags: [], help: false }
  * (["-q", "src", "--", "--allow-read"]): { paths: ["src"], quiet: true, check: true, runtimeFlags: ["--allow-read"], help: false }
+ * // Every option
+ * (["-o", "out.json", "-f", "json", "-r", "node", "--no-check", "--tsc", "x/tsc", "-j", "4", "--timeout", "500", "--title", "T", "src", "lib/a.ts"]): { paths: ["src", "lib/a.ts"], output: "out.json", format: "json", runtime: "node", check: false, tsc: "x/tsc", jobs: 4, timeoutMs: 500, title: "T", quiet: false, runtimeFlags: [], help: false }
+ * (["--output", "a.html", "--format", "html", "--runtime", "deno", "--jobs", "1", "--quiet", "--help"]): { paths: [], output: "a.html", format: "html", runtime: "deno", jobs: 1, quiet: true, check: true, runtimeFlags: [], help: true }
+ * // Everything after -- goes to the runtime, options too
+ * (["src", "--", "-q", "--allow-env"]): { paths: ["src"], quiet: false, check: true, runtimeFlags: ["-q", "--allow-env"], help: false }
+ * // A lone - is a path
+ * (["-"]): { paths: ["-"], quiet: false, check: true, runtimeFlags: [], help: false }
  * (["--unknown"]): throws
  * (["--output"]): throws
  * (["--format", "xml"]): throws
+ * (["--runtime", "bun"]): throws
+ * // -j takes a positive integer, --timeout a positive number
+ * (["-j", "0"]): throws
+ * (["-j", "1.5"]): throws
+ * (["--timeout", "x"]): throws
+ * (["--timeout", "-1"]): throws
+ * (["--timeout", "0.5"]): { paths: [], timeoutMs: 0.5, quiet: false, check: true, runtimeFlags: [], help: false }
  * ```
  */
 export function parseArgs(argv: string[]): Args {

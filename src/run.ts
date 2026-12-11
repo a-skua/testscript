@@ -226,6 +226,8 @@ async function runChecked(
  * // Paths are not URLs
  * ("/a b", "c d.ts"): "/a b/c d.ts"
  * ("/a#b", "c?d%20.ts"): "/a#b/c?d%20.ts"
+ * // Backslashes separate directories too
+ * ("/a/b", "..\\c\\d.ts"): "/a/c/d.ts"
  * ```
  */
 export function resolvePath(cwd: string, p: string): string {
@@ -287,6 +289,29 @@ function attribute(
 /**
  * Gives each error in the output of `deno check` or tsc to the program it is
  * in, or returns `undefined` when some output is not an error in a program.
+ * Programs without errors get `""`.
+ *
+ * ```ts pretest
+ * const job1 = "/w/.testscript-1-0a1b2c3d-job1.ts";
+ * const job2 = "/w/.testscript-1-0a1b2c3d-job2.ts";
+ * const mts1 = "/w/.testscript-1-0a1b2c3d-job1.mts";
+ * const mts2 = "/w/.testscript-1-0a1b2c3d-job2.mts";
+ * ```
+ *
+ * ```test
+ * // deno check: the error, the source line, the marker and the location
+ * ("deno", `TS2322 [ERROR]: Bad.\nconst s: string = 1;\n      ~\n    at file://${job1}:2:7\n\nFound 1 error.\n\nerror: Type checking failed.\n`, [job1, job2]): new Map([[job1, `TS2322 [ERROR]: Bad.\nconst s: string = 1;\n      ~\n    at file://${job1}:2:7`], [job2, ""]])
+ * // tsc: the error and the indented lines after it
+ * ("node", ".testscript-1-0a1b2c3d-job2.mts(2,7): error TS2322: Bad.\n  Because.\n", [mts1, mts2]): new Map([[mts1, ""], [mts2, ".testscript-1-0a1b2c3d-job2.mts(2,7): error TS2322: Bad.\n  Because."]])
+ * // An error in the documented file
+ * ("node", "math.ts(1,7): error TS2322: Bad.\n", [mts1]): undefined
+ * ("deno", "TS2322 [ERROR]: Bad.\nconst a = 1;\n    at file:///w/math.ts:1:7\n", [job1]): undefined
+ * // Not a type error
+ * ("deno", 'error: Module not found "file:///w/x.ts".\n', [job1]): undefined
+ * ("node", "error TS5083: Cannot read file '/w/tsconfig.json'.\n", [mts1]): undefined
+ * // Failed without saying why
+ * ("deno", "", [job1]): undefined
+ * ```
  */
 export function parseTypeErrors(
   runtime: Runtime,
@@ -352,6 +377,20 @@ const DENO_ERRORS: ErrorFormat = {
   },
 };
 
+/**
+ * The flags for `deno run` that `deno check` takes too: all but the
+ * permission flags.
+ *
+ * ```test
+ * (["--allow-read", "--allow-net=example.com", "-A", "-R", "--deny-env", "--no-prompt"]): []
+ * (["-P", "--permission-set=ci"]): []
+ * (["--config", "deno.json", "--unstable-kv", "--allow-read"]): ["--config", "deno.json", "--unstable-kv"]
+ * ```
+ */
+export function denoCheckFlags(flags: string[]): string[] {
+  return flags.filter((f) => !DENO_PERMISSION_FLAG.test(f));
+}
+
 async function denoRunner(opts: RunnerOptions): Promise<Runner> {
   const deno = executable("deno");
   const host = (globalThis as {
@@ -380,7 +419,7 @@ async function denoRunner(opts: RunnerOptions): Promise<Runner> {
     ...opts.flags,
     file,
   ];
-  const checkFlags = opts.flags.filter((f) => !DENO_PERMISSION_FLAG.test(f));
+  const checkFlags = denoCheckFlags(opts.flags);
   return {
     description,
     ext: (ext) => ext,
@@ -457,6 +496,52 @@ const DEFAULT_OPTIONS = {
   skipLibCheck: true,
 };
 
+/**
+ * The temporary tsconfig.json that type checks `files`, all in one directory,
+ * under Node.js. `base` is the project's nearest tsconfig.json, and
+ * `nodeTypes` tells whether `@types/node` is installed.
+ *
+ * It extends the project's tsconfig.json, so that its `types`, `lib`,
+ * `strict` and so on apply to the examples too. Without one, it is strict and
+ * uses `@types/node` if it is there.
+ *
+ * ```test
+ * ("/p/tsconfig.json", true, ["/p/src/.testscript-1-0a1b2c3d-job1.mts"]): { extends: "/p/tsconfig.json", compilerOptions: { noEmit: true, allowImportingTsExtensions: true, allowJs: true, composite: false }, include: [], files: [".testscript-1-0a1b2c3d-job1.mts"] }
+ * (undefined, false, ["/p/.testscript-1-0a1b2c3d-job1.mts"]): { compilerOptions: { strict: true, target: "esnext", module: "esnext", moduleResolution: "bundler", skipLibCheck: true, noEmit: true, allowImportingTsExtensions: true, allowJs: true, composite: false }, include: [], files: [".testscript-1-0a1b2c3d-job1.mts"] }
+ * (undefined, true, ["/p/.testscript-1-0a1b2c3d-job1.mts"]): { compilerOptions: { strict: true, target: "esnext", module: "esnext", moduleResolution: "bundler", skipLibCheck: true, types: ["node"], noEmit: true, allowImportingTsExtensions: true, allowJs: true, composite: false }, include: [], files: [".testscript-1-0a1b2c3d-job1.mts"] }
+ * ```
+ */
+export function tsconfig(
+  base: string | undefined,
+  nodeTypes: boolean,
+  files: string[],
+): Record<string, unknown> {
+  return {
+    ...(base ? { extends: base } : {}),
+    compilerOptions: {
+      ...(base ? {} : DEFAULT_OPTIONS),
+      ...(!base && nodeTypes ? { types: ["node"] } : {}),
+      ...FORCED_OPTIONS,
+    },
+    include: [],
+    files: files.map(basename),
+  };
+}
+
+/**
+ * The extension of a program under Node.js: `.mts` and `.mjs` are ES modules
+ * whatever the `type` in package.json says.
+ *
+ * ```test
+ * (".ts"): ".mts"
+ * (".js"): ".mjs"
+ * (".tsx"): ".tsx"
+ * ```
+ */
+export function nodeExt(ext: string): string {
+  return ext === ".ts" ? ".mts" : ext === ".js" ? ".mjs" : ext;
+}
+
 async function exists(p: string): Promise<boolean> {
   return await access(p).then(() => true, () => false);
 }
@@ -475,6 +560,22 @@ interface Tsc {
   version: string;
 }
 
+/**
+ * The version in the first line of `tsc --version`, if it is 5.0 or later.
+ *
+ * ```test
+ * ("Version 5.0.4"): "5.0.4"
+ * ("Version 7.0.2"): "7.0.2"
+ * ("Version 6.0.0-dev.20260101"): "6.0.0-dev.20260101"
+ * ("Version 4.9.5"): undefined
+ * ("command not found"): undefined
+ * ```
+ */
+export function tscVersion(line: string): string | undefined {
+  const version = line.match(/\d+\.\d+\.\d+\S*/)?.[0];
+  return version && Number(version.split(".")[0]) >= 5 ? version : undefined;
+}
+
 async function findTsc(opts: RunnerOptions): Promise<Tsc> {
   let cmd = opts.tsc ?? await findUp(opts.cwd, "node_modules/.bin/tsc") ??
     "tsc";
@@ -490,9 +591,8 @@ async function findTsc(opts: RunnerOptions): Promise<Tsc> {
       `testscript: type checking with Node.js needs tsc, but "${cmd}" cannot be run: ${help}`,
     );
   }
-  // "Version 5.9.3"
-  const version = line.match(/\d+\.\d+\.\d+\S*/)?.[0];
-  if (!version || Number(version.split(".")[0]) < 5) {
+  const version = tscVersion(line);
+  if (!version) {
     throw new Error(
       `testscript: "${cmd}" is ${line || "not tsc"}; ${help}`,
     );
@@ -531,17 +631,9 @@ async function nodeRunner(
     timeoutMs: number,
   ) => {
     const base = await findUp(dir, "tsconfig.json");
-    const types = !base && await findUp(dir, "node_modules/@types/node");
-    const config = {
-      ...(base ? { extends: base } : {}),
-      compilerOptions: {
-        ...(base ? {} : DEFAULT_OPTIONS),
-        ...(types ? { types: ["node"] } : {}),
-        ...FORCED_OPTIONS,
-      },
-      include: [],
-      files: files.map(basename),
-    };
+    const nodeTypes = !base &&
+      await findUp(dir, "node_modules/@types/node") !== undefined;
+    const config = tsconfig(base, nodeTypes, files);
     await writeFile(configFile, JSON.stringify(config));
     try {
       return await exec(
@@ -559,8 +651,7 @@ async function nodeRunner(
 
   return {
     description,
-    // .mts/.mjs are modules whatever the package.json "type" says.
-    ext: (ext) => ext === ".ts" ? ".mts" : ext === ".js" ? ".mjs" : ext,
+    ext: nodeExt,
     async check(programs, concurrency) {
       const errors: TypeErrors = new Map();
       if (!tsc) return errors;

@@ -1,0 +1,144 @@
+# testscript の設計 (ARCHITECTURE)
+
+内部の設計と、その理由・決定の記録。構想は [DRAFT.md](DRAFT.md) を参照。
+
+- **利用者から見た動作（仕様）は JSDoc に書く。** `mod.ts` と `cli.ts`
+  のモジュールのドキュメントが仕様で、[JSR](https://jsr.io/@askua/testscript/doc)
+  に表示される。そこに書いていないことは仕様ではない。
+- 仕様のうち、成功する例で書けるものは JSDoc の `test` / `ts`
+  ブロックにして、`deno task check:self` で検証する。
+- 失敗するときの動作（構文エラーの行、型エラー、`pretest`
+  のエラーなど）は、成功する例として JSDoc に書けないので `mod_test.ts` と
+  `example/failing.ts` で検証する。また、`check:self`
+  は判定そのものが壊れると自分のテストも通ってしまうので、比較・失敗の検出・タイムアウトも
+  `mod_test.ts` と Go のテストで確認する。
+- この文書には、利用者が知らなくてよいことを書く。
+
+## 1. 構成
+
+```
+Host (Deno / Node.js)                       Core (Go → Wasm)
+──────────────────────                      ──────────────────────────
+cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で plan / render を公開
+  ファイル収集・読み込み ──plan(inputs)──▶   internal/extract    typescript-go のパーサで AST 解析
+                                             internal/jsdoc      JSDoc → 説明 / タグ / コードブロック
+  ジョブを実行 (src/run.ts) ◀──jobs──        internal/testblock  `(args): expected` のパース
+                                             internal/plan       実行用プログラム生成・行番号マップ
+  結果を収集 ──render(plan, results)──▶      internal/report     HTML / JSON / Markdown 生成
+  レポート書き出し ◀──content──
+```
+
+| Host のファイル | 役割                                                         |
+| --------------- | ------------------------------------------------------------ |
+| `mod.ts`        | ライブラリ API。ファイル収集、ジョブの実行の流れ             |
+| `cli.ts`        | CLI。引数の解析と表示                                        |
+| `src/files.ts`  | 走査の対象にするファイル・ディレクトリ、レポートの形式の既定 |
+| `src/run.ts`    | プロセスの起動、型チェック、ランタイムごとの差               |
+| `src/output.ts` | 出力の後処理（行番号の書き換え）                             |
+| `src/wasm.ts`   | Wasm の読み込みと Core の型                                  |
+
+### 1.1 責務の分担
+
+- **Core（Go → Wasm）**: 解析、実行用プログラムの生成、集計、レポート生成。純粋な
+  計算のみで I/O もプロセス起動もしない（Wasm からはプロセスを起動できない）。
+- **Host（TypeScript）**: ファイル I/O、プロセス起動、並列実行、タイムアウト、出力
+  の後処理。`node:` 組み込みモジュールだけで書き、Deno と Node.js の両方で動く。
+- 判定（pass / fail）と件数は Core の render が決める。HTML と JSON は同じ集計から
+  作るので一致する。
+
+## 2. Core
+
+- TypeScript の解析には typescript-go（TS7）のパーサを使う。型チェックには使わない
+  （型チェックは Deno 同梱の TypeScript か、利用者の tsc）。
+- typescript-go は全パッケージが `internal/` 配下で、外部から import できない。
+  `tsshim/` に `github.com/microsoft/typescript-go/shim/testscript`
+  というモジュールパスの小さなモジュール（型エイリアスと関数変数のみ）を置き、
+  `replace` で参照して Go の internal 制約を満たす。そのため Go
+  モジュールとしての配布（`go install` など）は想定しない。
+- ビルド: `GOOS=js GOARCH=wasm`、`-trimpath -buildvcs=false -ldflags='-s -w'`。
+  gzip → base64 にして `lib/testscript_wasm.ts` に埋め込み、`import`
+  で読む。ローカルでも JSR 経由でも、npm 互換レイヤーやバンドラ経由でも、ファイルの
+  置き場所に関係なく一緒に配られる。ホストは `DecompressionStream` で展開する。
+  - 同じソース・同じ Go なら同じ成果物になる（再現可能ビルド）。`-buildvcs=false`
+    を付けないと、Go がコミットハッシュと dirty フラグを埋め込むので、コミットする
+    たびに Wasm が変わる。
+  - `html/template` は使わない。reflect の `MethodByName`
+    が使われるとリンカのデッドコード除去が効かなくなり、TypeScript AST
+    の全メソッドが残って 15MB → 60MB に膨らむため。
+- HTML の色分けは Core が行い、レポートに JavaScript は入れない。
+
+## 3. ジョブ
+
+Core が返すジョブ（`Job`）:
+
+| フィールド    | 内容                                                   |
+| ------------- | ------------------------------------------------------ |
+| `id`          | `job1`, `job2`, …                                      |
+| `dir`         | プログラムを書くディレクトリ（ドキュメント対象と同じ） |
+| `ext`         | プログラムの拡張子                                     |
+| `code`        | プログラム本体                                         |
+| `lines`       | 生成コードの行 → ドキュメントの行の対応                |
+| `kind`        | `snippet`（exit code で判定）/ `cases`（結果行を出力） |
+| `file` `line` | ブロックの位置                                         |
+
+- 1 コードブロック = 1 ジョブ = 1 プログラム。
+- プログラムはドキュメント対象と同じディレクトリに
+  `.testscript-<pid>-<乱数>-<jobid><ext>` として書き、実行後に削除する（相対 import を
+  そのまま解決させるため）。
+- `cases` ジョブの比較や結果の出力は、別のモジュール（harness、
+  `internal/plan/harness.ts`）が行う。`cases` ジョブのあるディレクトリごとに
+  `.testscript-<pid>-<乱数>-harness<ext>` として書き、各プログラムの末尾で import
+  する。同じファイルに置くと、対象モジュールの export や `pretest` の宣言（`Record`
+  や `Map` など）が harness の使うグローバルを隠してしまうため。
+- `cases` ジョブは `\x00testscript:result:` に続けて、結果を 1 行の JSON で出力する。
+- 生成プログラムは Deno と Node.js の両方で動くように作る。
+
+## 4. 実行
+
+### 4.1 型チェックをまとめて行う
+
+- 全ジョブのプログラムを書き出してから、まとめて型チェックし、エラーを生成ファイル
+  ごとに振り分ける（`parseTypeErrors`）。その後、各ジョブを型チェックなしで実行する。
+  ジョブごとに型チェックするよりずっと速い。
+  - deno: `deno check --quiet [flags] <files...>` を cwd で 1 回。
+  - node: ドキュメント対象のディレクトリごとに一時 tsconfig を作って `tsc -p` を 1 回
+    （ディレクトリ単位の並列数は `-j`）。
+- 振り分けられない出力がある場合（ドキュメント対象のファイル自体の型エラー、
+  型エラー以外のエラー、型チェッカーが受け付けないフラグ、タイムアウトなど）は、
+  まとめた結果を使わず、各ジョブの実行時に個別に型チェックする（結果は同じ）。
+  - deno では `deno run --check`。`cases` が型エラーで失敗したら `--no-check`
+    で再実行して、各ケースの結果を出す。
+- まとめた型チェックの制限時間は「1 例の制限時間 × プログラム数」。
+- 副作用として、`declare global` などのグローバルな宣言はほかの例にも見える（仕様
+  として JSDoc に書いてある）。
+
+### 4.2 ランタイム
+
+- 実行ファイル: ホストと同じランタイムならホスト自身の実行ファイル
+  （`process.execPath`）、異なれば PATH 上の `deno` / `node`。
+- node では TS / JS をそれぞれ `.mts` / `.mjs` で書き、`package.json` の `type`
+  に関係なく ES Module として動かす。
+
+### 4.3 出力の後処理
+
+- ANSI エスケープ、Deno の `info:` / `hint:` 行、Node.js のフッタと
+  `node:internal` と harness のスタックフレームを除去する。
+- 生成プログラムの位置（`file:///…/.testscript-…:L:C`、tsc の `(L,C)`）を
+  ドキュメントの `path:line:col` に書き換える（`src/output.ts` の `tidyOutput`）。
+
+## 5. 配布
+
+- JSR（`@askua/testscript`、exports: `.` → `mod.ts`、`./cli` → `cli.ts`）のみ。
+  JSR のパッケージページには `mod.ts` のモジュールのドキュメントが README
+  の代わりに表示される。
+- `lib/` は生成物でコミットしない（`deno task build`）。Wasm に含まれるソフトウェアの
+  ライセンスは `lib/THIRD_PARTY_NOTICES.txt` として同梱する。
+- 公開はタグの push で行う（[PUBLISH.md](PUBLISH.md)）。
+- Node.js 向けの `bin` は配らない。`node node_modules/@askua/testscript/cli.js`
+  を直接実行してもらう（2026-12-06 決定。JSR が `bin` に対応していないため:
+  jsr-io/jsr#157）。
+
+## 6. 未決定
+
+- Node.js でのサンドボックス（`--permission`）を既定にするか。
+- Windows のパスへの対応（未検証）。
