@@ -44,6 +44,17 @@ func TestParse(t *testing.T) {
 	if got := c.Tags[0].Head; got != "a - left" {
 		t.Errorf("param head = %q", got)
 	}
+	// Lines of the comment: 0 is the one of "/**", which is blank.
+	if got := c.Description.Blocks[0].Line; got != 1 {
+		t.Errorf("description line = %d, want 1", got)
+	}
+	var lines []int
+	for _, tag := range c.Tags {
+		lines = append(lines, tag.Line)
+	}
+	if want := []int{5, 6, 7, 9}; !reflect.DeepEqual(lines, want) {
+		t.Errorf("tag lines = %v, want %v", lines, want)
+	}
 
 	ex := c.Tags[3]
 	if ex.Head != "Basic usage" {

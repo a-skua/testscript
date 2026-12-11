@@ -47,7 +47,11 @@ type SymbolDoc struct {
 	Exported  bool   `json:"exported"`
 	Signature string `json:"signature"`
 	Line      int    `json:"line"`
-	Doc       Doc    `json:"doc"`
+	// DocLine and EndLine are the 1-based lines where the JSDoc comment
+	// starts and the declaration ends.
+	DocLine int `json:"docLine"`
+	EndLine int `json:"endLine"`
+	Doc     Doc `json:"doc"`
 }
 
 // Doc is a JSDoc comment whose code blocks know their jobs.
@@ -58,9 +62,11 @@ type Doc struct {
 
 // Tag is one @tag.
 type Tag struct {
-	Name   string  `json:"name"`
-	Head   string  `json:"head"`
-	Blocks []Block `json:"blocks"`
+	Name string `json:"name"`
+	Head string `json:"head"`
+	// SourceLine is the 1-based line of the tag in the documented file.
+	SourceLine int     `json:"sourceLine"`
+	Blocks     []Block `json:"blocks"`
 }
 
 // Block is markdown text or a code block.
@@ -152,6 +158,8 @@ func (p *Plan) file(in Input) File {
 			Exported:  s.Exported,
 			Signature: s.Signature,
 			Line:      s.Line,
+			DocLine:   s.DocLine,
+			EndLine:   s.EndLine,
 			Doc:       p.doc(m, s, s.Doc, s.DocLine, module.with(s.Doc, s.DocLine)),
 		})
 	}
@@ -161,7 +169,7 @@ func (p *Plan) file(in Input) File {
 func (p *Plan) doc(m *extract.Module, sym *extract.Symbol, c jsdoc.Comment, docLine int, pre setup) Doc {
 	d := Doc{Description: p.blocks(m, sym, c.Description, docLine, pre), Tags: []Tag{}}
 	for _, t := range c.Tags {
-		d.Tags = append(d.Tags, Tag{Name: t.Name, Head: t.Head, Blocks: p.blocks(m, sym, t.Body, docLine, pre)})
+		d.Tags = append(d.Tags, Tag{Name: t.Name, Head: t.Head, SourceLine: docLine + t.Line, Blocks: p.blocks(m, sym, t.Body, docLine, pre)})
 	}
 	return d
 }

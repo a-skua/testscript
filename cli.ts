@@ -28,6 +28,7 @@
  * | `-j, --jobs <n>`       | Examples to run at the same time                                               |
  * | `--timeout <ms>`       | Time limit of one example (default: 60000)                                     |
  * | `--title <text>`       | Title of the report                                                            |
+ * | `--diff <file>`        | Mark what a unified diff changes in the report; `-` reads it from stdin        |
  * | `-q, --quiet`          | Print only failures and the summary                                            |
  * | `-h, --help`           | Show the help                                                                  |
  *
@@ -37,6 +38,12 @@
  * deno run -A jsr:@askua/testscript/cli src -- --allow-read
  * ```
  *
+ * For example, to mark what the current branch changes:
+ *
+ * ```sh
+ * git diff origin/main | deno run -A jsr:@askua/testscript/cli --diff - src
+ * ```
+ *
  * The exit code is 0 when nothing failed, 1 when an example failed or a path
  * could not be read, and 2 when the arguments are wrong or there is no usable
  * `tsc`.
@@ -44,7 +51,9 @@
  * @module
  */
 
+import { Buffer } from "node:buffer";
 import { realpathSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import {
@@ -74,6 +83,8 @@ Options:
   -j, --jobs <n>        examples to run at the same time
       --timeout <ms>    time limit of one example (default: 60000)
       --title <text>    title of the report
+      --diff <file>     mark what a unified diff (git diff, diff -u, ...)
+                        changes; - reads it from stdin
   -q, --quiet           print only failures and the summary
   -h, --help            show this help
 
@@ -81,6 +92,7 @@ Examples:
   testscript src lib/util.ts       # one report for every file given
   testscript -o test.json src      # the results as JSON
   testscript src -- --allow-read   # examples may read files (deno)
+  git diff main | testscript --diff - src   # mark the changes since main
 `;
 
 interface Args {
@@ -90,6 +102,7 @@ interface Args {
   jobs?: number;
   timeoutMs?: number;
   title?: string;
+  diff?: string;
   quiet: boolean;
   runtime?: Runtime;
   check: boolean;
@@ -106,7 +119,9 @@ interface Args {
  * ([]): { paths: [], quiet: false, check: true, runtimeFlags: [], help: false }
  * (["-q", "src", "--", "--allow-read"]): { paths: ["src"], quiet: true, check: true, runtimeFlags: ["--allow-read"], help: false }
  * // Every option
- * (["-o", "out.json", "-f", "json", "-r", "node", "--no-check", "--tsc", "x/tsc", "-j", "4", "--timeout", "500", "--title", "T", "src", "lib/a.ts"]): { paths: ["src", "lib/a.ts"], output: "out.json", format: "json", runtime: "node", check: false, tsc: "x/tsc", jobs: 4, timeoutMs: 500, title: "T", quiet: false, runtimeFlags: [], help: false }
+ * (["-o", "out.json", "-f", "json", "-r", "node", "--no-check", "--tsc", "x/tsc", "-j", "4", "--timeout", "500", "--title", "T", "--diff", "pr.diff", "src", "lib/a.ts"]): { paths: ["src", "lib/a.ts"], output: "out.json", format: "json", runtime: "node", check: false, tsc: "x/tsc", jobs: 4, timeoutMs: 500, title: "T", diff: "pr.diff", quiet: false, runtimeFlags: [], help: false }
+ * // --diff - reads the diff from stdin
+ * (["--diff", "-", "src"]): { paths: ["src"], diff: "-", quiet: false, check: true, runtimeFlags: [], help: false }
  * (["--output", "a.html", "--format", "html", "--runtime", "deno", "--jobs", "1", "--quiet", "--help"]): { paths: [], output: "a.html", format: "html", runtime: "deno", jobs: 1, quiet: true, check: true, runtimeFlags: [], help: true }
  * // Everything after -- goes to the runtime, options too
  * (["src", "--", "-q", "--allow-env"]): { paths: ["src"], quiet: false, check: true, runtimeFlags: ["-q", "--allow-env"], help: false }
@@ -114,6 +129,7 @@ interface Args {
  * (["-"]): { paths: ["-"], quiet: false, check: true, runtimeFlags: [], help: false }
  * (["--unknown"]): throws
  * (["--output"]): throws
+ * (["--diff"]): throws
  * (["--format", "xml"]): throws
  * (["--runtime", "bun"]): throws
  * // -j takes a positive integer, --timeout a positive number
@@ -191,6 +207,9 @@ export function parseArgs(argv: string[]): Args {
       case "--title":
         args.title = value();
         break;
+      case "--diff":
+        args.diff = value();
+        break;
       case "-q":
       case "--quiet":
         args.quiet = true;
@@ -214,9 +233,29 @@ const color = (code: number) => (s: string) =>
   tty ? `\x1b[${code}m${s}\x1b[0m` : s;
 const green = color(32), red = color(31), dim = color(2), bold = color(1);
 
-function run(args: Args) {
+/** Reads a file, or stdin for `-`. */
+async function readInput(path: string): Promise<string> {
+  if (path !== "-") return await readFile(path, "utf8");
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(Buffer.from(chunk));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function run(args: Args) {
   const cwd = resolvePath("/", process.cwd());
-  return testscript({
+  let diff: string | undefined;
+  if (args.diff !== undefined) {
+    try {
+      diff = await readInput(args.diff);
+    } catch (e) {
+      throw new Error(
+        `testscript: cannot read the diff ${args.diff}: ${
+          (e as Error).message
+        }`,
+      );
+    }
+  }
+  return await testscript({
     paths: args.paths,
     output: args.output,
     format: args.format,
@@ -227,6 +266,7 @@ function run(args: Args) {
     concurrency: args.jobs,
     timeoutMs: args.timeoutMs,
     title: args.title,
+    diff,
     onResult: args.quiet ? undefined : (job, res) => {
       const where = relative(cwd, job.file);
       const mark = res.code === 0 ? green("ok  ") : red("FAIL");

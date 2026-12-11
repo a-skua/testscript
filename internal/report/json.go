@@ -22,10 +22,12 @@ type jsonReport struct {
 
 type jsonFile struct {
 	// Path is relative to Meta.Root when the file is inside it.
-	Path   string      `json:"path"`
-	Status string      `json:"status"`
-	Error  string      `json:"error,omitempty"`
-	Blocks []jsonBlock `json:"blocks"`
+	Path   string `json:"path"`
+	Status string `json:"status"`
+	Error  string `json:"error,omitempty"`
+	// Changed is set when the diff given changes the file.
+	Changed bool        `json:"changed,omitempty"`
+	Blocks  []jsonBlock `json:"blocks"`
 }
 
 type jsonBlock struct {
@@ -43,6 +45,8 @@ type jsonBlock struct {
 	DurationMs float64         `json:"durationMs,omitempty"`
 	Cases      []jsonCase      `json:"cases,omitempty"`
 	CaseErrors []jsonCaseError `json:"caseErrors,omitempty"`
+	// Changed is set when the diff given changes the block.
+	Changed bool `json:"changed,omitempty"`
 }
 
 type jsonCase struct {
@@ -53,6 +57,7 @@ type jsonCase struct {
 	Actual   string `json:"actual,omitempty"`
 	Error    string `json:"error,omitempty"`
 	Status   string `json:"status"`
+	Changed  bool   `json:"changed,omitempty"`
 }
 
 type jsonCaseError struct {
@@ -72,7 +77,7 @@ func writeJSON(p pageView, fails []Failure) (string, error) {
 		Failures: fails,
 	}
 	for _, f := range p.Files {
-		jf := jsonFile{Path: f.Path, Status: f.Status, Error: f.Error, Blocks: []jsonBlock{}}
+		jf := jsonFile{Path: f.Path, Status: f.Status, Error: f.Error, Changed: f.Changed, Blocks: []jsonBlock{}}
 		if f.Doc != nil {
 			jf.Blocks = appendDocBlocks(jf.Blocks, "(module)", *f.Doc)
 		}
@@ -116,6 +121,7 @@ func appendBlocks(out []jsonBlock, symbol string, bs []blockView) []jsonBlock {
 			Stdout:     b.Stdout,
 			Stderr:     b.Stderr,
 			DurationMs: b.DurationMs,
+			Changed:    b.Changed,
 		}
 		for _, c := range b.Cases {
 			jb.Cases = append(jb.Cases, jsonCase{
@@ -125,6 +131,7 @@ func appendBlocks(out []jsonBlock, symbol string, bs []blockView) []jsonBlock {
 				Actual:   c.Actual,
 				Error:    c.Error,
 				Status:   c.Status,
+				Changed:  c.Changed,
 			})
 		}
 		for _, e := range b.CaseErrors {

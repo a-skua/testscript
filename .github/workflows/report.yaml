@@ -20,12 +20,19 @@ jobs:
     outputs:
       url: ${{ steps.upload.outputs.artifact-url }}
     steps:
+      # The merge commit of the pull request and its parents: HEAD^1 is the
+      # base, so "git diff HEAD^1 HEAD" is what the pull request changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
-      - run: deno task check:self
+      - run: deno task build
+      # check:self, with the changes of the pull request marked. Arguments
+      # given to the task would go after its "--", to the runtime.
+      - run: git diff HEAD^1 HEAD | deno run -A cli.ts --diff - -o test-self.html mod.ts cli.ts src -- -A
       # Upload the report even if an example failed.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload

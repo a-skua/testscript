@@ -81,9 +81,10 @@ testscript 自身の JSDoc の例も testscript で実行します（`check:self
 判定が壊れると自分のテストも通ってしまうので、比較・失敗の検出・タイムアウトは
 `mod_test.ts` と Go のテストで確認します。
 
-PR では `Report` ワークフローが `check:self` を実行し、`test-self.html`
-へのリンクと結果を PR にコメントします（fork からの PR
-ではコメントせず、実行結果の Summary にだけリンクを載せます）。
+PR では `Report` ワークフローが `check:self` を（PR
+の差分に印を付けて）実行し、`test-self.html` へのリンクと結果を PR
+にコメントします（fork からの PR ではコメントせず、実行結果の Summary
+にだけリンクを載せます）。
 
 `lib/` はすべて生成物で、コミットしていません。clone した直後に `cli.ts` や
 `deno test` を直接実行するときは、先に `deno task build` が必要です。

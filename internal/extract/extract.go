@@ -45,7 +45,9 @@ type Symbol struct {
 	// Line is the 1-based line of the declaration.
 	Line int `json:"line"`
 	// DocLine is the 1-based line where the JSDoc comment starts.
-	DocLine int           `json:"docLine"`
+	DocLine int `json:"docLine"`
+	// EndLine is the 1-based line where the declaration ends.
+	EndLine int           `json:"endLine"`
 	Doc     jsdoc.Comment `json:"doc"`
 	// Call is the expression that calls this symbol from a module that
 	// imported the documented module's exports by name, e.g. "add" or
@@ -241,6 +243,7 @@ func Parse(path, text string) (*Module, error) {
 					Signature: f.variableSignature(kw, d),
 					Line:      f.line(f.start(d)),
 					DocLine:   f.line(docPos),
+					EndLine:   f.line(s.End()),
 					Doc:       jsdoc.Parse(raw),
 				}
 				if init := d.Initializer(); init != nil && (init.Kind == ts.KindArrowFunction || init.Kind == ts.KindFunctionExpression) {
@@ -271,6 +274,7 @@ func Parse(path, text string) (*Module, error) {
 				Signature: f.signature(s),
 				Line:      f.line(f.start(s)),
 				DocLine:   f.line(docPos),
+				EndLine:   f.line(s.End()),
 				Doc:       jsdoc.Parse(raw),
 			}
 			if kind == "function" {
@@ -441,6 +445,7 @@ func (f *file) members(class *ts.Node, className string, exported bool, importNa
 			Signature: f.signature(mem),
 			Line:      f.line(f.start(mem)),
 			DocLine:   f.line(docPos),
+			EndLine:   f.line(mem.End()),
 			Doc:       jsdoc.Parse(raw),
 		}
 		switch {

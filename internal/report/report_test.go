@@ -44,6 +44,18 @@ func TestRender(t *testing.T) {
 	}
 }
 
+func TestRenderDiffOfModuleTag(t *testing.T) {
+	// A module comment with only a tag, which is not shown.
+	p := plan.Build([]plan.Input{{Path: "/w/m.ts", Text: "/**\n * @module\n */\nexport const x = 1;\n"}})
+	out, err := Render(p, nil, Meta{Root: "/w"}, Options{Diff: "+++ m.ts\n@@ -2 +2 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `<span class="badge changed">1 changed</span>`; !strings.Contains(out.Content, want) {
+		t.Errorf("HTML lacks %q", want)
+	}
+}
+
 func TestFirstLine(t *testing.T) {
 	for _, tt := range []struct{ name, stderr, want string }{
 		{"deno", "Check file:///w/x.ts\nerror: Uncaught Error: boom\n    at x.ts:1:7\n", "error: Uncaught Error: boom"},
@@ -152,6 +164,104 @@ func TestCellsWrapOnlyLongLines(t *testing.T) {
 		w.expression(tt.in)
 		if !strings.HasPrefix(w.String(), tt.want) {
 			t.Errorf("%s: got %s, want %s", tt.in, w.String(), tt.want)
+		}
+	}
+}
+
+func TestRenderDiff(t *testing.T) {
+	p := plan.Build([]plan.Input{{Path: "/w/math.ts", Text: src}})
+	results := []Result{
+		{ID: "job1", Code: 1, Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"},{"line":1,"pass":false,"actual":"4"}]` + "\n"},
+		{ID: "job2", Code: 0},
+	}
+	// Changes the second case, on line 6.
+	const caseDiff = "--- a/math.ts\n+++ b/math.ts\n@@ -6 +6 @@\n- * (2, 2): 4\n+ * (2, 2): 5\n"
+
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{Diff: caseDiff})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		`<span class="badge changed">1 changed</span>`,
+		`<li class="file changed">`,
+		`<li class="sym changed">`,
+		`<article class="symbol fail changed"`,
+		`<div class="code fail changed">`,
+		`<tr class="pass"><td`,
+		`<tr class="fail changed"><td`,
+		`<div class="code pass">`, // the ts block did not change
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+
+	out, err = Render(p, results, Meta{Root: "/w"}, Options{Format: FormatJSON, Diff: caseDiff})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got jsonReport
+	if err := json.Unmarshal([]byte(out.Content), &got); err != nil {
+		t.Fatal(err)
+	}
+	f := got.Files[0]
+	if !f.Changed || !f.Blocks[0].Changed || f.Blocks[1].Changed || f.Blocks[0].Cases[0].Changed || !f.Blocks[0].Cases[1].Changed {
+		t.Errorf("JSON = %+v", f)
+	}
+
+	// Only the function body, on line 14, changes.
+	out, err = Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ math.ts\n@@ -14 +14 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Content, `<article class="symbol fail changed"`) || strings.Contains(out.Content, `<div class="code fail changed">`) {
+		t.Error("a change to the body does not mark only the declaration")
+	}
+
+	// The line of the ts block changes.
+	out, err = Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ math.ts\n@@ -10 +10 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `<div class="lines"><pre class="gutter" aria-hidden="true"><span class="add">+</span></pre><pre><code>`; !strings.Contains(out.Content, want) {
+		t.Errorf("HTML lacks %q", want)
+	}
+
+	// Lines removed from the code block.
+	out, err = Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ math.ts\n@@ -10,2 +9,0 @@\n-a\n-b\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Content, `<div class="code pass changed">`) {
+		t.Error("removing lines does not mark the block")
+	}
+
+	// The description, on line 2 below "/**", and the @param line.
+	out, err = Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ math.ts\n@@ -2 +2 @@\n-x\n+y\n@@ -12 +12 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		"<div class=\"text changed\"><p>Adds <code>a</code>",
+		`<dt class="changed">a</dt>`,
+		`<article class="symbol fail changed"`,
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+
+	for _, d := range []string{"", "+++ other.ts\n@@ -6 +6 @@\n-x\n+y\n"} {
+		out, err = Render(p, results, Meta{Root: "/w"}, Options{Diff: d})
+		if err != nil {
+			t.Fatal(err)
+		}
+		html := strings.Replace(out.Content, `<span class="badge changed">0 changed</span>`, "", 1)
+		if strings.Contains(html, " changed\"") || strings.Contains(html, `class="lines"`) {
+			t.Errorf("diff %q marks something", d)
+		}
+		if (d == "") == strings.Contains(out.Content, "0 changed") {
+			t.Errorf("diff %q: wrong count", d)
 		}
 	}
 }

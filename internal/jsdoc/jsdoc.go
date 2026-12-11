@@ -19,7 +19,9 @@ type Tag struct {
 	Name string `json:"name"`
 	// Head is the rest of the tag's first line, e.g. "a - the first operand"
 	// for "@param a - the first operand" or the title of an @example.
-	Head string  `json:"head"`
+	Head string `json:"head"`
+	// Line is the 0-based line within the comment of the tag (and its Head).
+	Line int     `json:"line"`
 	Body Section `json:"body"`
 }
 
@@ -122,7 +124,7 @@ func Parse(raw string) Comment {
 		if strings.HasPrefix(t, "@") && len(t) > 1 && isTagChar(t[1]) {
 			flush()
 			name, head, _ := strings.Cut(t[1:], " ")
-			cur = pending{tag: &Tag{Name: name, Head: strings.TrimSpace(head)}, start: i + 1}
+			cur = pending{tag: &Tag{Name: name, Head: strings.TrimSpace(head), Line: i}, start: i + 1}
 			continue
 		}
 		cur.lines = append(cur.lines, l)
@@ -180,6 +182,11 @@ func parseSection(lines []string, start int) Section {
 		fence, info := openingFence(t)
 		if fence == "" {
 			if len(text) == 0 {
+				// The text is trimmed, so it starts at its first line that
+				// is not blank.
+				if t == "" {
+					continue
+				}
 				textStart = start + i
 			}
 			text = append(text, l)
