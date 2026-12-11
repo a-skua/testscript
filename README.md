@@ -94,6 +94,7 @@ PR では `Report` ワークフローが `check:self` を（PR
 - `testscript_wasm.ts`: Wasm の埋め込み
 - `wasm_exec.js`: ビルドに使った Go の配布物からのコピー
 - `THIRD_PARTY_NOTICES.txt`: Wasm に含まれるソフトウェアのライセンス
+- `version.ts`: `deno.json` の `version`（`deno.json` は公開しないため）
 
 ## License
 

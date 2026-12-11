@@ -454,6 +454,7 @@ import {
 } from "./src/run.ts";
 import { isSkippedDir, isSource, reportFormat } from "./src/files.ts";
 import { relative, tidyOutput } from "./src/output.ts";
+import { version } from "./lib/version.ts";
 import {
   type Failure,
   type Format,
@@ -507,7 +508,10 @@ export interface Options {
   concurrency?: number;
   /** Time limit of one example in milliseconds. Defaults to 60 000. */
   timeoutMs?: number;
-  /** Title of the report. Defaults to one made from the directory's name. */
+  /**
+   * Title of the report. Defaults to one made from the directory's name and
+   * the version of testscript, such as `src — testscript 1.2.3`.
+   */
   title?: string;
   /**
    * A unified diff, such as the output of `git diff` or `diff -u`. The
@@ -632,7 +636,8 @@ export async function testscript(options: Options = {}): Promise<Report> {
   });
 
   const out = core.render(json, results, {
-    title: options.title ?? `${basename(cwd) || "testscript"} — testscript`,
+    title: options.title ??
+      `${basename(cwd) || "testscript"} — testscript ${version}`,
     root: cwd,
     generatedAt: new Date().toISOString(),
     runtime: runner.description,
