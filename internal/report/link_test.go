@@ -56,3 +56,23 @@ func TestRenderLinksSameFileFirst(t *testing.T) {
 		t.Errorf("HTML lacks %q", want)
 	}
 }
+
+func TestRenderLinksOtherSpellingInSameFileFirst(t *testing.T) {
+	// a.ts has the static Point.norm, b.ts the instance member Point#norm.
+	a := "/** A. */\nexport class Point {\n  /** Static. */\n  static norm(): number { return 0; }\n}\n"
+	b := "/** See {@link Point.norm}. */\nexport class Point {\n  /** Instance. */\n  norm(): number { return 0; }\n}\n"
+	c := "/** See {@link Point#norm}. */\nexport function f() {}\n"
+	p := plan.Build([]plan.Input{{Path: "/w/a.ts", Text: a}, {Path: "/w/b.ts", Text: b}, {Path: "/w/c.ts", Text: c}})
+	out, err := Render(p, nil, Meta{Root: "/w"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`See <a href="#sym-Point-norm-10001">Point.norm</a>`, // b.ts's own, though a.ts has the spelling
+		`See <a href="#sym-Point-norm-1">Point#norm</a>`,     // the first file with either spelling
+	} {
+		if !strings.Contains(out.Content, want) {
+			t.Errorf("HTML lacks %q", want)
+		}
+	}
+}

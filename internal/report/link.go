@@ -150,10 +150,8 @@ func (l *links) resolve(file int) resolver {
 	return func(name string) (string, bool) {
 		name = strings.TrimSuffix(name, "()")
 		for name != "" {
-			for _, n := range []string{name, swapMember(name)} {
-				if a, ok := l.find(n, file); ok {
-					return "#" + a, true
-				}
+			if a, ok := l.find([]string{name, swapMember(name)}, file); ok {
+				return "#" + a, true
 			}
 			// A member that is not documented: try its owner.
 			i := strings.LastIndexAny(name, ".#")
@@ -166,17 +164,27 @@ func (l *links) resolve(file int) resolver {
 	}
 }
 
-func (l *links) find(name string, file int) (string, bool) {
-	ts := l.anchors[name]
-	for _, t := range ts {
-		if t.file == file {
-			return t.anchor, true
+// find returns the anchor of a declaration with one of the names: one in the
+// given file first, otherwise the one in the first file that has any.
+func (l *links) find(names []string, file int) (string, bool) {
+	for _, n := range names {
+		for _, t := range l.anchors[n] {
+			if t.file == file {
+				return t.anchor, true
+			}
 		}
 	}
-	if len(ts) > 0 {
-		return ts[0].anchor, true
+	var first *linkTarget
+	for _, n := range names {
+		// The targets of a name are in the order of the files.
+		if ts := l.anchors[n]; len(ts) > 0 && (first == nil || ts[0].file < first.file) {
+			first = &ts[0]
+		}
 	}
-	return "", false
+	if first == nil {
+		return "", false
+	}
+	return first.anchor, true
 }
 
 // swapMember turns Point.norm into Point#norm and back, since JSDoc writes
