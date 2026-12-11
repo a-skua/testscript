@@ -273,8 +273,13 @@ func (w *writer) block(b blockView) {
 			w.raw(`<tr class="`, c.Status, changedClass(c.Changed), `"><td class="status"><span class="badge `, c.Status, `">`, mark, "</span></td>")
 			w.expression(c.Call)
 			w.expression(c.Expected)
-			w.raw("<td>")
-			w.actual(c.Actual, c.Expected == throws)
+			if v, flat, ok := actualValue(c.Actual); ok {
+				w.raw(cellStart(v, flat))
+				w.actual(v, false)
+			} else {
+				w.raw("<td>")
+				w.actual(c.Actual, c.Expected == throws)
+			}
 			if c.Error != "" {
 				w.raw(`<div class="err">`)
 				w.text(c.Error)
@@ -333,6 +338,14 @@ func (w *writer) block(b blockView) {
 // is long.
 func (w *writer) expression(source string) {
 	s := extract.FormatExpression(source, caseWidth)
+	w.raw(cellStart(s, source))
+	w.expected(s)
+	w.raw("</td>")
+}
+
+// cellStart returns the opening tag of a cell with s, which FormatExpression
+// made of source.
+func cellStart(s, source string) string {
 	fits := true
 	for _, l := range strings.Split(s, "\n") {
 		fits = fits && utf8.RuneCountInString(l) <= caseWidth
@@ -340,15 +353,59 @@ func (w *writer) expression(source string) {
 	// Wrapping the lines again would spoil the indentation.
 	switch {
 	case fits:
-		w.raw(`<td class="fits">`)
+		return `<td class="fits">`
 	case s != source:
 		// Only the lines that are too long may wrap.
-		w.raw(`<td class="broken">`)
-	default:
-		w.raw("<td>")
+		return `<td class="broken">`
 	}
-	w.expected(s)
-	w.raw("</td>")
+	return "<td>"
+}
+
+// actualValue breaks an actual value into lines the way expression breaks
+// expected ones, so that the lines of the two line up, rather than where the
+// runtime broke them. It reports false for what FormatExpression cannot parse,
+// such as Map(1) { "a" => 1 } or an error with its stack trace, which are
+// better shown as the runtime printed them. flat is the value on one line.
+func actualValue(s string) (v, flat string, ok bool) {
+	if strings.HasPrefix(s, throws+" ") || strings.Contains(s, "\n    at ") {
+		return s, s, false
+	}
+	flat = flatten(s)
+	v = extract.FormatExpression(flat, caseWidth)
+	if v == flat && utf8.RuneCountInString(flat) > caseWidth {
+		return s, s, false
+	}
+	return v, flat, true
+}
+
+// flatten puts a value on one line. It changes only the whitespace outside
+// strings: a line break and the indentation after it become a space, and the
+// spaces that inspect pads arrays with go, as in [ 1, 2 ].
+func flatten(s string) string {
+	var b strings.Builder
+	// A gap is the text between two tokens, so it has no strings in it.
+	gap := func(g string) {
+		lines := strings.Split(g, "\n")
+		for i := range lines {
+			if i > 0 {
+				lines[i] = strings.TrimLeft(lines[i], " \t\r")
+			}
+			if i+1 < len(lines) {
+				lines[i] = strings.TrimRight(lines[i], " \t\r")
+			}
+		}
+		g = strings.Join(lines, " ")
+		g = strings.ReplaceAll(strings.ReplaceAll(g, "[ ", "["), " ]", "]")
+		b.WriteString(g)
+	}
+	pos := 0
+	for _, t := range extract.Tokens(s, "ts") {
+		gap(s[pos:t.Start])
+		b.WriteString(s[t.Start:t.End])
+		pos = t.End
+	}
+	gap(s[pos:])
+	return b.String()
 }
 
 func (w *writer) output(label, s string) {

@@ -3,7 +3,10 @@ package report
 import (
 	"html"
 	"regexp"
+	"strings"
 	"testing"
+
+	"github.com/a-skua/testscript/internal/extract"
 )
 
 func TestHighlight(t *testing.T) {
@@ -25,6 +28,34 @@ func TestHighlight(t *testing.T) {
 		}
 		if text := html.UnescapeString(tags.ReplaceAllString(w.String(), "")); text != tt.in {
 			t.Errorf("%s: the text became %q", tt.name, text)
+		}
+	}
+}
+
+func TestActualValue(t *testing.T) {
+	expected := `{ type: "object", members: [{ key: "a", value: { type: "number", value: 1, raw: "1" } }, { key: "a", value: { type: "number", value: 2, raw: "2" } }] }`
+	node := "{\n  type: 'object',\n  members: [\n    { key: 'a', value: { type: 'number', value: 1, raw: '1' } },\n    { key: 'a', value: { type: 'number', value: 2, raw: '2' } }\n  ]\n}"
+	want := strings.ReplaceAll(extract.FormatExpression(expected, caseWidth), `"`, `'`)
+	if got, _, ok := actualValue(node); !ok || got != want {
+		t.Errorf("node: got\n%s\nwant\n%s", got, want)
+	}
+	for _, tt := range []struct{ in, want string }{
+		{"7", "7"},
+		{"[ 1, 2 ]", "[1, 2]"},
+		{`[ "a [ b ]" ]`, `["a [ b ]"]`},
+		{"{\n  s: 'x\\n  y',\n  t: `a\n    b`\n}", "{ s: 'x\\n  y', t: `a\n    b` }"},
+	} {
+		if got := flatten(tt.in); got != tt.want {
+			t.Errorf("flatten(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+	for _, s := range []string{
+		"{\n  m: Map(1) { 'a' => 1 },\n  aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 1\n}",
+		"Error: 1\n    at f (/w/m.ts:3:4)",
+		"throws Error: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	} {
+		if got, _, ok := actualValue(s); ok || got != s {
+			t.Errorf("actualValue(%q) = %q, %v; want it as it is", s, got, ok)
 		}
 	}
 }
