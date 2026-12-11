@@ -45,3 +45,18 @@ func TestFormatExpression(t *testing.T) {
 		})
 	}
 }
+
+func TestParseExpression(t *testing.T) {
+	for _, tt := range []struct {
+		in string
+		ok bool
+	}{
+		{"{ a: 1 }", true},
+		{"Foo { a: 1 }", false},
+		{`Map(1) { "a" => 1 }`, false},
+	} {
+		if got, ok := ParseExpression(tt.in, 32); ok != tt.ok || got != tt.in {
+			t.Errorf("ParseExpression(%q) = %q, %v", tt.in, got, ok)
+		}
+	}
+}

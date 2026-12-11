@@ -15,14 +15,24 @@ func FormatExpression(text string, width int) string {
 	if utf8.RuneCountInString(text) <= width {
 		return text
 	}
+	s, _ := ParseExpression(text, width)
+	return s
+}
+
+// ParseExpression is FormatExpression, but parses text even when it is short,
+// and reports whether it is an expression.
+func ParseExpression(text string, width int) (string, bool) {
 	// The parentheses make {} an object, and the newline ends a // comment.
 	f, err := parse("/__testscript_format.ts", "("+text+"\n)")
 	if err != nil || len(f.sf.Diagnostics()) > 0 || len(f.sf.Statements.Nodes) != 1 {
-		return text
+		return text, false
 	}
 	s := f.sf.Statements.Nodes[0]
 	if s.Kind != ts.KindExpressionStatement || s.Expression().Kind != ts.KindParenthesizedExpression {
-		return text
+		return text, false
+	}
+	if utf8.RuneCountInString(text) <= width {
+		return text, true
 	}
 	n := s.Expression().Expression()
 	// Leave room for the comma after an item.
@@ -30,7 +40,7 @@ func FormatExpression(text string, width int) string {
 	p.raw(1, f.start(n))
 	p.node(n, 0)
 	p.raw(n.End(), len(f.text)-len("\n)"))
-	return p.out.String()
+	return p.out.String(), true
 }
 
 type formatter struct {
