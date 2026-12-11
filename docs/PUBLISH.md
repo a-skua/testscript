@@ -37,7 +37,7 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
    deno task test:failing   # test-failing.html を目で見る（exit 1 が正しい）
    ```
 
-   - [ ] README / SPEC.md が変更に追従している
+   - [ ] `mod.ts` / `cli.ts` の JSDoc（仕様）、README、ARCHITECTURE.md が変更に追従している
    - [ ] `deno task check:publish` で出る公開ファイル一覧に、余計なもの・足りないものがない
 3. タグを打って push する。**ここで公開される。**
 

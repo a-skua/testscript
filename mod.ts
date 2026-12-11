@@ -5,6 +5,10 @@
  *
  * It runs under Deno and Node.js, and can run the examples with either.
  *
+ * This page and the one of
+ * [`@askua/testscript/cli`](https://jsr.io/@askua/testscript/doc/cli) are the
+ * specification of testscript: what they do not describe may change.
+ *
  * ## Quick start
  *
  * Write examples in the JSDoc comment of an exported function, say `add` in
@@ -42,10 +46,23 @@
  *
  * This needs Node.js 22.18+ or 23.6+. The documented files must be ES modules:
  * set `"type": "module"` in `package.json`, which `npm init` may have set to
- * `"commonjs"`.
+ * `"commonjs"`. JSR cannot give npm packages a `bin`, so there is no
+ * `testscript` command; a script in `package.json` helps:
+ * `"testscript": "node node_modules/@askua/testscript/cli.js src"`.
  *
  * See [`@askua/testscript/cli`](https://jsr.io/@askua/testscript/doc/cli) for
- * the options.
+ * the options and the files that are documented.
+ *
+ * ## What is documented
+ *
+ * All the files given go into one report. In each file:
+ *
+ * - The JSDoc comment with `@module`, at the top, documents the module. It is
+ *   shown as `(module)`.
+ * - A JSDoc comment on a declaration documents it: a function, class, method,
+ *   property, constructor, getter, setter, interface, type, enum, namespace
+ *   or variable. They are named like `foo`, `Point`, `Point.origin` (static)
+ *   and `Point#norm` (instance).
  *
  * ## Code blocks that run
  *
@@ -55,10 +72,24 @@
  * | `js`, `javascript`, `jsx` | The block                         | It exits normally                      |
  * | `test`                    | One call of the function per line | Every result equals the expected value |
  *
- * - `ts` and `js` blocks import the documented module's exports automatically.
- * - Add `ignore` after the language to show a block without running it. Blocks
- *   in other languages are only shown.
- * - `tsx` and `jsx` blocks do not run under Node.js.
+ * - Each block is a program of its own and runs in a process of its own. The
+ *   program is written next to the documented file, as a hidden
+ *   `.testscript-…` file, so that relative imports work; it is removed
+ *   afterwards.
+ * - Add `ignore` after the language, as in `ts ignore`, to show a block
+ *   without running it. Blocks in other languages are only shown.
+ * - Stack traces and type errors point at the lines of the documented file,
+ *   not of the program.
+ *
+ * ## `ts` and `js` blocks
+ *
+ * - They import the documented module's exports automatically, like
+ *   `deno test --doc`. A name the block imports or declares itself wins.
+ * - Type-only exports are imported with `import { type X }` in TypeScript,
+ *   and not at all in JavaScript.
+ * - The default export and names re-exported by `export * from` are not
+ *   imported.
+ * - What they print to stdout and stderr appears in the report.
  *
  * ## `test` blocks
  *
@@ -71,14 +102,29 @@
  * ("not a number"): throws
  * ```
  *
- * - Results are compared by structure, not by identity.
  * - A returned promise is awaited first.
  * - `throws` expects the call to throw or reject.
- * - The function must be exported, or be a static method. Use a `ts` block for
- *   instance methods.
+ * - Results are compared by structure, not by identity: the prototypes must
+ *   be the same, and `Map`, `Set`, `Date`, `RegExp`, `URL`, `ArrayBuffer` and
+ *   `NaN` are compared by content. Map keys and Set elements that are objects
+ *   are compared by structure too. Private fields such as `#x` cannot be read
+ *   from outside, so they are not compared.
+ * - The function must be an exported function, an exported variable holding
+ *   a function, or a static method of an exported class. Anything else, such
+ *   as an instance method or a function that is not exported, is an error:
+ *   use a `ts` block for it.
+ * - A line that is not a valid case fails the block, but the other cases
+ *   still run.
+ * - A type error fails the block, but the cases still run, so that the report
+ *   shows each result.
+ * - Write each case on one line. The HTML report breaks long calls and
+ *   expected values into lines at the elements of arrays and objects and at
+ *   arguments.
+ *
+ * ## `pretest` blocks
  *
  * To use more than the module's exports in the cases, import or declare it in
- * a `ts` block marked `pretest`:
+ * a `ts` or `js` block marked `pretest`:
  *
  * ````md
  * ```ts pretest
@@ -90,14 +136,143 @@
  * ```
  * ````
  *
- * It runs once before the cases of every `test` block in the same comment, or
- * in the whole file when it is in the `@module` comment.
+ * - It goes before the cases of every `test` block in the same comment, or in
+ *   the whole file when it is in the `@module` comment, and runs once for each
+ *   of those blocks. It does not change `ts` and `js` blocks.
+ * - The `@module` comment's `pretest` blocks come first, then the
+ *   declaration's, each in the order they are written, then the cases.
+ * - In the cases, its names win over the module's exports. The function under
+ *   test is still the documented one, even if a `pretest` declares its name.
+ * - Two `pretest` blocks that declare the same name are an error.
+ * - Names it declares may go unused.
+ * - It is always type checked as TypeScript, even when marked `js`. `tsx` and
+ *   `jsx` blocks cannot be `pretest`.
+ * - An error in it (a syntax error, a name declared twice, a type error or an
+ *   exception) fails every `test` block that uses it, at the line of the
+ *   `pretest`. With only type errors, the cases still run.
+ * - A `pretest` that no `test` block uses is an error. A `test` block marked
+ *   `ignore` counts as using it.
+ * - Marked `ignore` too, it goes into no `test` block.
+ * - The report shows it, but does not count it and the JSON report leaves it
+ *   out, unless it fails or is ignored.
  *
- * ## Permissions
+ * ## Type checking
  *
- * Under Deno, examples run without permissions. Grant them with
- * {@linkcode Options.runtimeFlags}, or after `--` on the command line. Under
- * Node.js, examples are **not** sandboxed.
+ * - The runtime's type checker checks TypeScript examples: Deno's own
+ *   TypeScript, or under Node.js your `tsc`. Turn it off with
+ *   {@linkcode Options.check} or `--no-check`.
+ * - Every program is checked at once before any of them runs, so global
+ *   declarations such as `declare global` in one example are seen by the
+ *   others.
+ * - A `ts` block with a type error does not run.
+ *
+ * ## Runtimes
+ *
+ * {@linkcode Options.runtime} (`--runtime`) chooses what runs the examples:
+ * `deno` or `node`, by default the runtime running testscript. That one runs
+ * them itself; the other one is the `deno` or `node` on the `PATH`.
+ *
+ * - The examples run in the working directory, with `NO_COLOR=1` and without
+ *   `FORCE_COLOR`.
+ * - {@linkcode Options.runtimeFlags}, or the arguments after `--` on the
+ *   command line, go to each `deno run` or `node`.
+ * - An example that takes longer than {@linkcode Options.timeoutMs} (60
+ *   seconds by default) is killed with every process it started, and fails
+ *   with the exit code 124.
+ *
+ * ### Deno
+ *
+ * - Examples run with `deno run --no-prompt` and without permissions. Grant
+ *   them with the runtime flags, e.g. `--allow-read`.
+ * - `deno check` gets the runtime flags too, but for the permission flags.
+ *
+ * ### Node.js
+ *
+ * - Examples are **not** sandboxed.
+ * - TypeScript runs by type stripping, which needs Node.js 22.18+ or 23.6+.
+ *   Syntax it cannot remove, such as `enum`, `namespace` and parameter
+ *   properties, does not run, in the documented files either: pass
+ *   `--experimental-transform-types` after `--`, or do without it.
+ * - The programs are ES modules whatever `package.json` says, but the
+ *   documented files must be ES modules too.
+ * - `tsc` 5.0 or later type checks the examples: {@linkcode Options.tsc}
+ *   (`--tsc`), otherwise the nearest `node_modules/.bin/tsc`, otherwise `tsc`
+ *   on the `PATH`. Without one, testscript stops with an error, unless no
+ *   example is TypeScript or type checking is off.
+ * - The programs of each directory are checked with a temporary
+ *   `tsconfig.json` that extends the nearest one. Without one, it is strict
+ *   and uses `@types/node` if it is installed.
+ * - `tsx` and `jsx` blocks do not run.
+ * - Files whose names contain `#`, `?` or `%` need `--no-check`: `tsc` cannot
+ *   resolve their imports.
+ *
+ * ## Reports
+ *
+ * {@linkcode Options.format} (`--format`) chooses one of two:
+ *
+ * - `html`, the default: the documentation, its Markdown rendered, with the
+ *   results. Code, signatures and the tables of `test` blocks are
+ *   highlighted. The report has no JavaScript.
+ * - `json`: the results only, for CI, other tools and AI agents. It is the
+ *   default when the output ends with `.json`.
+ *
+ * Both are made from the same results, so they agree on what passed. The JSON
+ * looks like this:
+ *
+ * ```jsonc
+ * {
+ *   "version": 1, // goes up only when the shape changes incompatibly
+ *   "meta": {
+ *     "title": "…",
+ *     "root": "/abs/path",
+ *     "generatedAt": "2026-12-11T00:00:00.000Z",
+ *     "runtime": "Deno 2.8.2 · TypeScript 6.0.3"
+ *   },
+ *   "status": "fail", // "pass", "fail", or "" when nothing ran
+ *   "summary": {
+ *     "passed": 10,
+ *     "failed": 7,
+ *     "ignored": 1,
+ *     "casesPassed": 22,
+ *     "casesFailed": 5
+ *   },
+ *   "files": [{
+ *     "path": "example/failing.ts", // relative to root
+ *     "status": "fail",
+ *     // The blocks that run: ts, js and test, with "ignored" for ignored ones
+ *     "blocks": [{
+ *       "symbol": "double", // "(module)" for the @module comment
+ *       "line": 17, // the block's first line, from 1
+ *       "lang": "test",
+ *       "info": "test",
+ *       "code": "(1): 2\n(3): 6\n(4): 8",
+ *       "status": "fail",
+ *       "durationMs": 230.5,
+ *       "stdout": "…",
+ *       "stderr": "…",
+ *       "error": "…", // only when there is one
+ *       "cases": [{
+ *         "line": 18,
+ *         "call": "double(3)",
+ *         "expected": "6",
+ *         "actual": "7",
+ *         "status": "fail"
+ *       }],
+ *       "caseErrors": [{
+ *         "line": 36,
+ *         "source": "(\"7\" 42",
+ *         "message": "unbalanced parentheses"
+ *       }]
+ *     }]
+ *   }],
+ *   "failures": [{
+ *     "file": "example/failing.ts",
+ *     "line": 17,
+ *     "symbol": "double",
+ *     "message": "double(3): expected 6, got 7"
+ *   }]
+ * }
+ * ```
  *
  * ## Use as a library
  *
@@ -115,6 +290,11 @@
  * console.log(summary.failed === 0 ? "ok" : "failed");
  * ```
  *
+ * ## Limitations
+ *
+ * - Each block starts a process, which takes time when there are many.
+ * - Windows paths are not tested.
+ *
  * @module
  */
 
@@ -124,7 +304,6 @@ import process from "node:process";
 import {
   createRunner,
   forEachConcurrently,
-  HARNESS_FRAME,
   hostRuntime,
   type Program,
   removeFiles,
@@ -134,6 +313,8 @@ import {
   writeHarness,
   writeProgram,
 } from "./src/run.ts";
+import { isSkippedDir, isSource, reportFormat } from "./src/files.ts";
+import { relative, tidyOutput } from "./src/output.ts";
 import {
   type Failure,
   type Format,
@@ -143,7 +324,7 @@ import {
   type Summary,
 } from "./src/wasm.ts";
 
-export { resolvePath };
+export { relative, resolvePath };
 export type { Failure, Format, Job, JobResult, Runtime, Summary };
 
 /** Options of {@link testscript}. */
@@ -209,25 +390,18 @@ export interface Report {
   files: string[];
 }
 
-const SOURCE_EXT = /\.(ts|tsx|mts|js|jsx|mjs)$/;
-const SKIP_FILE = /(\.d\.ts|[._]test\.(ts|tsx|mts|js|jsx|mjs))$|^\.testscript-/;
-const SKIP_DIR = new Set(["node_modules", "vendor", "coverage"]);
-
 async function collect(path: string, out: string[], explicit: boolean) {
   const st = await stat(path);
   if (st.isFile()) {
-    if (
-      explicit || (SOURCE_EXT.test(path) && !SKIP_FILE.test(basename(path)))
-    ) {
-      out.push(path);
-    }
+    if (explicit || isSource(basename(path))) out.push(path);
     return;
   }
   if (!st.isDirectory()) return;
   const entries: string[] = [];
   for (const e of await readdir(path, { withFileTypes: true })) {
-    if (e.name.startsWith(".")) continue;
-    if (e.isDirectory() && SKIP_DIR.has(e.name)) continue;
+    if (e.isDirectory() ? isSkippedDir(e.name) : e.name.startsWith(".")) {
+      continue;
+    }
     entries.push(e.name);
   }
   entries.sort();
@@ -282,8 +456,7 @@ export async function testscript(options: Options = {}): Promise<Report> {
     throw new Error("testscript: concurrency must be a positive integer");
   }
   const cwd = resolvePath(process.cwd(), options.cwd ?? ".");
-  const format = options.format ??
-    (options.output?.toLowerCase().endsWith(".json") ? "json" : "html");
+  const format = options.format ?? reportFormat(options.output);
   const output = options.output ?? `test.${format}`;
   const files: string[] = [];
   for (const p of options.paths?.length ? options.paths : ["."]) {
@@ -385,59 +558,4 @@ async function runJob(
     stderr,
     durationMs: performance.now() - start,
   };
-}
-
-// deno-lint-ignore no-control-regex
-const ANSI = /\x1b\[[0-9;]*m/g;
-const DENO_HINT = /^[ \t]*(info|hint): .*\n?/gm;
-/** Node's footer and the frames of its internals. */
-const NODE_NOISE = /^Node\.js v\d.*\n?|^[ \t]+at .*\(?node:internal\/.*\n?/gm;
-
-/**
- * Makes the messages about a generated program point at the documentation:
- * `file:///dir/.testscript-1-job3.ts:5:7` (Deno, Node.js) and
- * `.testscript-1-job3.mts(5,7)` (tsc) become `math.ts:42:7`.
- */
-function tidyOutput(s: string, file: string, job: Job, cwd: string): string {
-  const shown = relative(cwd, job.file);
-  const escaped = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const name = basename(file);
-  const url = encodeURI(file).replace(/[?#]/g, encodeURIComponent);
-  const loc = new RegExp(
-    `(?:file://)?(?:${escaped(url)}|${escaped(file)}|${
-      escaped(name)
-    })(?::(\\d+)(?::(\\d+))?|\\((\\d+),(\\d+)\\))?`,
-    "g",
-  );
-  return s.replace(ANSI, "").replace(DENO_HINT, "").replace(NODE_NOISE, "")
-    .replace(HARNESS_FRAME, "")
-    .replace(loc, (
-      _,
-      colonLine?: string,
-      colonCol?: string,
-      tscLine?: string,
-      tscCol?: string,
-    ) => {
-      const line = colonLine ?? tscLine;
-      const col = colonCol ?? tscCol;
-      if (line === undefined) return shown;
-      const src = job.lines?.[Number(line) - 1];
-      if (!src) return `${shown}:${job.line} (generated line ${line})`;
-      return col === undefined ? `${shown}:${src}` : `${shown}:${src}:${col}`;
-    });
-}
-
-/**
- * Returns `p` relative to `root` when it is inside it.
- *
- * ```test
- * ("/a", "/a/b/c.ts"): "b/c.ts"
- * ("/a/", "/a/b/c.ts"): "b/c.ts"
- * // Outside of root
- * ("/a", "/ab/c.ts"): "/ab/c.ts"
- * ```
- */
-export function relative(root: string, p: string): string {
-  const r = root.replace(/\/?$/, "/");
-  return p.startsWith(r) ? p.slice(r.length) : p;
 }
