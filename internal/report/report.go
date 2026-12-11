@@ -15,6 +15,7 @@ import (
 	gmrenderer "github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/util"
 
+	"github.com/a-skua/testscript/internal/diff"
 	"github.com/a-skua/testscript/internal/plan"
 	"github.com/a-skua/testscript/internal/testblock"
 )
@@ -64,6 +65,8 @@ const (
 type Options struct {
 	// Format is FormatHTML (the default) or FormatJSON.
 	Format string `json:"format"`
+	// Diff is a unified diff. The report marks what it changes.
+	Diff string `json:"diff,omitempty"`
 }
 
 // Output is what Render returns.
@@ -89,6 +92,7 @@ type caseView struct {
 	Actual   string
 	Error    string
 	Status   string
+	Changed  bool
 }
 
 type blockView struct {
@@ -106,6 +110,10 @@ type blockView struct {
 	Stdout     string
 	Stderr     string
 	DurationMs float64
+	// Changed is set when the diff changes the block. ChangedLines are
+	// the lines of Code it adds or changes.
+	Changed      bool
+	ChangedLines []bool
 }
 
 type tagView struct {
@@ -130,6 +138,7 @@ type symbolView struct {
 	Signature string
 	Line      int
 	Status    string
+	Changed   bool
 	Doc       docView
 }
 
@@ -139,6 +148,7 @@ type fileView struct {
 	Error   string
 	Doc     *docView
 	Status  string
+	Changed bool
 	Symbols []symbolView
 }
 
@@ -147,6 +157,10 @@ type pageView struct {
 	Summary Summary
 	Files   []fileView
 	Status  string
+	// Diff is set when the report marks the changes of a diff.
+	Diff bool
+	// Changed counts the changed declarations and module comments.
+	Changed int
 }
 
 var md = goldmark.New(
@@ -168,6 +182,10 @@ type renderer struct {
 	summary Summary
 	fails   []Failure
 	root    string
+	// changes are the changes to each file, nil without a diff.
+	changes map[string]*diff.Lines
+	// lines are the changes to the file being rendered.
+	lines *diff.Lines
 }
 
 // Render renders the report.
@@ -176,9 +194,25 @@ func Render(p *plan.Plan, results []Result, meta Meta, opts Options) (*Output, e
 	for _, res := range results {
 		r.results[res.ID] = res
 	}
-	page := pageView{Meta: meta}
+	page := pageView{Meta: meta, Diff: opts.Diff != ""}
+	if page.Diff {
+		paths := make([]string, len(p.Files))
+		for i, f := range p.Files {
+			paths[i] = f.Path
+		}
+		r.changes = diff.Match(diff.Parse(opts.Diff), paths)
+	}
 	for i, f := range p.Files {
-		page.Files = append(page.Files, r.file(i, f))
+		fv := r.file(i, f)
+		if fv.Doc != nil && docChanged(*fv.Doc) {
+			page.Changed++
+		}
+		for _, s := range fv.Symbols {
+			if s.Changed {
+				page.Changed++
+			}
+		}
+		page.Files = append(page.Files, fv)
 	}
 	page.Summary = r.summary
 	switch {
@@ -214,7 +248,8 @@ func (r *renderer) rel(p string) string {
 }
 
 func (r *renderer) file(i int, f plan.File) fileView {
-	fv := fileView{Anchor: anchor("file", i, path.Base(f.Path)), Path: r.rel(f.Path), Error: f.Error}
+	r.lines = r.changes[f.Path]
+	fv := fileView{Anchor: anchor("file", i, path.Base(f.Path)), Path: r.rel(f.Path), Error: f.Error, Changed: r.lines != nil}
 	ctx := failCtx{file: fv.Path}
 	if f.Error != "" {
 		r.summary.Failed++
@@ -238,6 +273,7 @@ func (r *renderer) file(i int, f plan.File) fileView {
 			Signature: s.Signature,
 			Line:      s.Line,
 			Status:    st,
+			Changed:   r.lines.Touches(s.DocLine, s.EndLine) || docChanged(d),
 			Doc:       d,
 		})
 		fv.Status = merge(fv.Status, st)
@@ -288,6 +324,28 @@ func (r *renderer) blocks(bs []plan.Block, ctx failCtx, status string) ([]blockV
 }
 
 func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
+	bv := r.blockView(b, ctx)
+	n := strings.Count(b.Text, "\n") + 1
+	if b.Kind == "code" {
+		// Lines removed right after the opening fence or before the closing
+		// one change the block too.
+		bv.Changed = r.lines.Touches(b.SourceLine-1, b.SourceLine+n)
+	} else {
+		bv.Changed = r.lines.Touches(b.SourceLine, b.SourceLine+n-1)
+	}
+	if bv.Changed && bv.IsCode {
+		bv.ChangedLines = make([]bool, n)
+		for i := range bv.ChangedLines {
+			bv.ChangedLines[i] = r.lines.Has(b.SourceLine + i)
+		}
+		for i := range bv.Cases {
+			bv.Cases[i].Changed = r.lines.Has(b.SourceLine + bv.Cases[i].Line)
+		}
+	}
+	return bv
+}
+
+func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	if b.Kind != "code" {
 		return blockView{HTML: markdown(b.Text)}
 	}
@@ -392,6 +450,25 @@ func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
 		r.summary.Passed++
 	}
 	return bv
+}
+
+// docChanged reports whether a block of the comment changed.
+func docChanged(d docView) bool {
+	for _, b := range d.Description {
+		if b.Changed {
+			return true
+		}
+	}
+	for _, tags := range [][]tagView{d.Params, d.Returns, d.Examples, d.Other} {
+		for _, t := range tags {
+			for _, b := range t.Blocks {
+				if b.Changed {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func merge(a, b string) string {

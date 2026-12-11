@@ -25,6 +25,7 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
   ジョブを実行 (src/run.ts) ◀──jobs──        internal/testblock  `(args): expected` のパース
                                              internal/plan       実行用プログラム生成・行番号マップ
   結果を収集 ──render(plan, results)──▶      internal/report     HTML / JSON / Markdown 生成
+                                             internal/diff       unified diff の変更行
   レポート書き出し ◀──content──
 ```
 
@@ -66,6 +67,11 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
     が使われるとリンカのデッドコード除去が効かなくなり、TypeScript AST
     の全メソッドが残って 15MB → 60MB に膨らむため。
 - HTML の色分けは Core が行い、レポートに JavaScript は入れない。
+- 変更箇所の表示（`--diff`）: Host は diff のテキストを読むだけで、解析と
+  照合は Core（`internal/diff`）が行う。testscript から git などは実行しない
+  （VCS に依存せず、Core が純粋な計算のままになる）。diff のパスはどこで作った
+  かで基準が違い、`a/` `b/` の有無も道具によるので、ファイルの絶対パスの末尾と
+  照合する。
 
 ## 3. ジョブ
 

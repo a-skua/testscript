@@ -91,8 +91,19 @@ func TestParse(t *testing.T) {
 			t.Errorf("signature of %s = %q, want %q", name, sigs[name], want)
 		}
 	}
-	if m.Symbols[0].Line != 7 || m.Symbols[0].DocLine != 6 {
-		t.Errorf("add lines = %d, %d", m.Symbols[0].Line, m.Symbols[0].DocLine)
+	ends := map[string][3]int{}
+	for _, s := range m.Symbols {
+		ends[s.Name] = [3]int{s.DocLine, s.Line, s.EndLine}
+	}
+	for name, want := range map[string][3]int{
+		"add":          {6, 7, 9},
+		"double":       {14, 15, 15},
+		"Point":        {19, 20, 27},
+		"Point.origin": {21, 22, 22},
+	} {
+		if ends[name] != want {
+			t.Errorf("lines of %s (doc, declaration, end) = %v, want %v", name, ends[name], want)
+		}
 	}
 
 	wantExports := []Export{

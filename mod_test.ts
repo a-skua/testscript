@@ -325,6 +325,55 @@ Deno.test({
   },
 });
 
+for (const runtime of runtimes) {
+  Deno.test(`the CLI reads a diff from stdin (${runtime})`, async () => {
+    const dir = await Deno.makeTempDir();
+    try {
+      const cli = runtime === "deno"
+        ? ["deno", "run", "-A", "cli.ts"]
+        : ["node", "--disable-warning=ExperimentalWarning", "cli.ts"];
+      const child = new Deno.Command(cli[0], {
+        args: [
+          ...cli.slice(1),
+          "-q",
+          "--no-check",
+          "--diff",
+          "-",
+          "-o",
+          `${dir}/out.json`,
+          "example/failing.ts",
+        ],
+        cwd: new URL(".", import.meta.url).pathname,
+        stdin: "piped",
+        stdout: "piped",
+        stderr: "piped",
+      }).spawn();
+      const writer = child.stdin.getWriter();
+      // Changes the second case of double, on line 18.
+      await writer.write(
+        new TextEncoder().encode(
+          "--- a/example/failing.ts\n+++ b/example/failing.ts\n@@ -18 +18 @@\n- * (3): 5\n+ * (3): 6\n",
+        ),
+      );
+      await writer.close();
+      const out = await child.output();
+      assertEquals(out.code, 1, new TextDecoder().decode(out.stderr));
+      const json = JSON.parse(await Deno.readTextFile(`${dir}/out.json`));
+      const file = json.files[0];
+      const double = file.blocks[0];
+      assertEquals(
+        [file.changed, double.changed, double.cases[0].changed],
+        [true, true, undefined],
+      );
+      assertEquals(double.cases[1].line, 18);
+      assertEquals(double.cases[1].changed, true);
+      assertEquals(file.blocks[1].changed, undefined);
+    } finally {
+      await Deno.remove(dir, { recursive: true });
+    }
+  });
+}
+
 /** Runs `fn` in a temporary directory with the given files. */
 async function withFiles(
   files: Record<string, string>,

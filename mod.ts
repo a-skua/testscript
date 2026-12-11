@@ -274,6 +274,31 @@
  * }
  * ```
  *
+ * ## Changes
+ *
+ * Given a unified diff ({@linkcode Options.diff}, `--diff`), the report
+ * marks what it changes, for example what a pull request changes:
+ *
+ * ```sh
+ * git diff origin/main | deno run -A jsr:@askua/testscript/cli --diff - src
+ * ```
+ *
+ * - Any unified diff works: `git diff`, `diff -u`, `hg diff` and so on.
+ *   testscript runs no version control itself.
+ * - Only the lines of the new version count: those added or changed, and
+ *   where lines were removed.
+ * - The paths in the diff are relative to wherever it was made, so a path
+ *   matches the end of a documented file's path. When it matches no file
+ *   as a whole, it is tried without its first component, such as the `a/`
+ *   and `b/` of git. The longest match wins.
+ * - The HTML report marks the changed files, declarations, text, code
+ *   blocks and their changed lines, and `test` cases, and counts the changed
+ *   declarations. A declaration changes when anything from its JSDoc
+ *   comment to its end does.
+ * - The JSON report adds `"changed": true` to the changed files, blocks and
+ *   cases.
+ * - The diff changes only what is marked: every example still runs.
+ *
  * ## Use as a library
  *
  * Add the package with `deno add jsr:@askua/testscript` or
@@ -370,6 +395,11 @@ export interface Options {
   timeoutMs?: number;
   /** Title of the report. Defaults to one made from the directory's name. */
   title?: string;
+  /**
+   * A unified diff, such as the output of `git diff` or `diff -u`. The
+   * report marks what it changes. See "Changes" above.
+   */
+  diff?: string;
   /** Called after each example finishes. */
   onResult?: (job: Job, result: JobResult) => void;
 }
@@ -492,7 +522,7 @@ export async function testscript(options: Options = {}): Promise<Report> {
     root: cwd,
     generatedAt: new Date().toISOString(),
     runtime: runner.description,
-  }, format);
+  }, { format, diff: options.diff });
   if (outputPath) await writeFile(outputPath, out.content);
   return {
     summary: out.summary,

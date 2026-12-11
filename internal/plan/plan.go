@@ -47,7 +47,11 @@ type SymbolDoc struct {
 	Exported  bool   `json:"exported"`
 	Signature string `json:"signature"`
 	Line      int    `json:"line"`
-	Doc       Doc    `json:"doc"`
+	// DocLine and EndLine are the 1-based lines where the JSDoc comment
+	// starts and the declaration ends.
+	DocLine int `json:"docLine"`
+	EndLine int `json:"endLine"`
+	Doc     Doc `json:"doc"`
 }
 
 // Doc is a JSDoc comment whose code blocks know their jobs.
@@ -152,6 +156,8 @@ func (p *Plan) file(in Input) File {
 			Exported:  s.Exported,
 			Signature: s.Signature,
 			Line:      s.Line,
+			DocLine:   s.DocLine,
+			EndLine:   s.EndLine,
 			Doc:       p.doc(m, s, s.Doc, s.DocLine, module.with(s.Doc, s.DocLine)),
 		})
 	}

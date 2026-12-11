@@ -15,6 +15,8 @@
   --keyword: #7a35b0;
   --string: #1a5fa8;
   --number: #8f4a00;
+  --changed: #1f6feb;
+  --changed-bg: #e6eefc;
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", "Hiragino Sans", sans-serif;
 }
@@ -36,6 +38,8 @@
     --keyword: #cba6f7;
     --string: #8cc4ff;
     --number: #f0b070;
+    --changed: #6ea0ff;
+    --changed-bg: #1d2840;
   }
 }
 * {
@@ -204,6 +208,10 @@ main {
 .badge.ignored {
   color: var(--ignored);
   background: var(--ignored-bg);
+}
+.badge.changed {
+  color: var(--changed);
+  background: var(--changed-bg);
 }
 .badge.kind {
   color: var(--muted);
@@ -396,6 +404,43 @@ table.cases .err {
   padding: 8px 12px;
   border-top: 1px solid var(--line);
   white-space: pre-wrap;
+}
+/* What the diff given changes. */
+nav li.changed {
+  box-shadow: inset 2px 0 var(--changed);
+}
+nav .file.changed {
+  padding-left: 6px;
+}
+article.symbol.changed {
+  box-shadow: inset 3px 0 var(--changed);
+}
+.text.changed {
+  box-shadow: inset 2px 0 var(--changed);
+  padding-left: 10px;
+}
+.lines {
+  display: flex;
+}
+.lines > pre {
+  border-radius: 0;
+}
+.lines > pre:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.lines > .gutter {
+  flex: none;
+  padding-right: 0;
+  padding-left: 6px;
+  user-select: none;
+}
+.gutter .add {
+  color: var(--changed);
+  font-weight: 700;
+}
+table.cases tr.changed td.status {
+  box-shadow: inset 3px 0 var(--changed);
 }
 .empty {
   color: var(--muted);

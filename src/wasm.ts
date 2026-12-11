@@ -93,6 +93,13 @@ export interface Failure {
 /** Formats of the report. */
 export type Format = "html" | "json";
 
+/** How to render the report. */
+export interface RenderOptions {
+  format: Format;
+  /** A unified diff whose changes the report marks. */
+  diff?: string;
+}
+
 /** What rendering returns. */
 export interface RenderOutput {
   /** The report in the requested format. */
@@ -110,7 +117,7 @@ export interface Core {
     planJSON: string,
     results: JobResult[],
     meta: Meta,
-    format: Format,
+    options: RenderOptions,
   ): RenderOutput;
 }
 
@@ -171,13 +178,13 @@ export function loadCore(): Promise<Core> {
         }
         return { json: JSON.stringify(out.ok), plan: out.ok as Plan };
       },
-      render(planJSON, results, meta, format) {
+      render(planJSON, results, meta, options) {
         return unwrap<RenderOutput>(
           raw.render(
             planJSON,
             JSON.stringify(results),
             JSON.stringify(meta),
-            JSON.stringify({ format }),
+            JSON.stringify(options),
           ),
         );
       },

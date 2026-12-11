@@ -56,6 +56,21 @@ func (w *writer) badge(status string) {
 	w.raw(`<span class="badge `, status, `">`, statusLabel(status), `</span>`)
 }
 
+// changed writes the badge of something the diff changed.
+func (w *writer) changed(changed bool) {
+	if changed {
+		w.raw(`<span class="badge changed">changed</span>`)
+	}
+}
+
+// changedClass returns the class of something the diff changed.
+func changedClass(changed bool) string {
+	if changed {
+		return " changed"
+	}
+	return ""
+}
+
 func writePage(p pageView) string {
 	w := &writer{}
 	w.raw("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
@@ -70,11 +85,11 @@ func writePage(p pageView) string {
 	w.text(p.Meta.GeneratedAt)
 	w.raw("</div>\n<ul>\n")
 	for _, f := range p.Files {
-		w.raw(`<li class="file"><a href="#`, w.attr(f.Anchor), `">`)
+		w.raw(`<li class="file`, changedClass(f.Changed), `"><a href="#`, w.attr(f.Anchor), `">`)
 		w.text(f.Path)
 		w.raw("</a></li>\n")
 		for _, s := range f.Symbols {
-			w.raw(`<li class="sym"><span class="dot `, s.Status, `" title="`, statusLabel(s.Status), `"></span><a href="#`, w.attr(s.Anchor), `">`)
+			w.raw(`<li class="sym`, changedClass(s.Changed), `"><span class="dot `, s.Status, `" title="`, statusLabel(s.Status), `"></span><a href="#`, w.attr(s.Anchor), `">`)
 			w.text(s.Name)
 			w.raw("</a></li>\n")
 		}
@@ -98,6 +113,9 @@ func writePage(p pageView) string {
 	if p.Summary.CasesPassed+p.Summary.CasesFailed > 0 {
 		w.raw(fmt.Sprintf(`<span class="badge kind">test cases: %d passed, %d failed</span>`, p.Summary.CasesPassed, p.Summary.CasesFailed))
 	}
+	if p.Diff {
+		w.raw(fmt.Sprintf(`<span class="badge changed">%d changed</span>`, p.Changed))
+	}
 	w.raw(`<div class="meta">`)
 	w.text(fmt.Sprintf("%d file(s)", len(p.Files)))
 	if p.Meta.Runtime != "" {
@@ -120,6 +138,7 @@ func (w *writer) file(f fileView) {
 	w.text(f.Path)
 	w.raw(" ")
 	w.badge(f.Status)
+	w.changed(f.Changed)
 	w.raw("</h2>\n")
 	if f.Error != "" {
 		w.raw(`<div class="error-box">`)
@@ -135,7 +154,7 @@ func (w *writer) file(f fileView) {
 		w.raw(`<p class="empty">No documented declarations.</p>`)
 	}
 	for _, s := range f.Symbols {
-		w.raw(`<article class="symbol `, s.Status, `" id="`, w.attr(s.Anchor), `">`, "\n<h3>")
+		w.raw(`<article class="symbol `, s.Status, changedClass(s.Changed), `" id="`, w.attr(s.Anchor), `">`, "\n<h3>")
 		w.raw(`<span class="name">`)
 		w.text(s.Name)
 		w.raw(`</span> <span class="badge kind">`)
@@ -145,6 +164,7 @@ func (w *writer) file(f fileView) {
 		w.text(s.Kind)
 		w.raw("</span> ")
 		w.badge(s.Status)
+		w.changed(s.Changed)
 		w.raw(fmt.Sprintf(`<span class="line">line %d</span></h3>`, s.Line), "\n")
 		w.raw(`<pre class="signature"><code>`)
 		w.code(s.Signature, "ts")
@@ -208,17 +228,22 @@ func (w *writer) blocks(bs []blockView) {
 
 func (w *writer) block(b blockView) {
 	if !b.IsCode {
-		w.raw(b.HTML)
+		if b.Changed {
+			w.raw(`<div class="text changed">`, b.HTML, "</div>\n")
+		} else {
+			w.raw(b.HTML)
+		}
 		return
 	}
 	info := b.Info
 	if info == "" {
 		info = "code"
 	}
-	w.raw(`<div class="code `, b.Status, `">`, "\n", `<div class="head"><span class="lang">`)
+	w.raw(`<div class="code `, b.Status, changedClass(b.Changed), `">`, "\n", `<div class="head"><span class="lang">`)
 	w.text(info)
 	w.raw("</span> ")
 	w.badge(b.Status)
+	w.changed(b.Changed)
 	w.raw(fmt.Sprintf(`<span class="time">line %d`, b.Line))
 	if b.DurationMs > 0 {
 		w.raw(fmt.Sprintf(" · %.0f ms", b.DurationMs))
@@ -232,7 +257,7 @@ func (w *writer) block(b blockView) {
 			if c.Status == pass {
 				mark = "✓"
 			}
-			w.raw(`<tr class="`, c.Status, `"><td class="status"><span class="badge `, c.Status, `">`, mark, "</span></td>")
+			w.raw(`<tr class="`, c.Status, changedClass(c.Changed), `"><td class="status"><span class="badge `, c.Status, `">`, mark, "</span></td>")
 			w.expression(c.Call)
 			w.expression(c.Expected)
 			w.raw("<td>")
@@ -246,6 +271,21 @@ func (w *writer) block(b blockView) {
 		}
 		w.raw("</tbody>\n</table>\n")
 	} else {
+		if b.ChangedLines != nil {
+			// A gutter marks the changed lines; the code beside it scrolls.
+			w.raw(`<div class="lines"><pre class="gutter" aria-hidden="true">`)
+			for i, c := range b.ChangedLines {
+				if i > 0 {
+					w.raw("\n")
+				}
+				if c {
+					w.raw(`<span class="add">+</span>`)
+				} else {
+					w.raw(" ")
+				}
+			}
+			w.raw("</pre>")
+		}
 		w.raw("<pre><code>")
 		if isScript(b.Lang) {
 			lang := b.Lang
@@ -257,6 +297,9 @@ func (w *writer) block(b blockView) {
 			w.text(b.Code)
 		}
 		w.raw("</code></pre>\n")
+		if b.ChangedLines != nil {
+			w.raw("</div>\n")
+		}
 	}
 	for _, e := range b.CaseErrors {
 		w.raw(`<div class="case-errors">`)
