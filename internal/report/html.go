@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"html"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/a-skua/testscript/internal/extract"
 )
@@ -18,9 +17,9 @@ import (
 //go:embed style.css
 var styleCSS string
 
-// caseWidth is the length from which the call and the expected value of a case
-// are broken into lines, so that the columns of the table stay readable.
-// style.css has it too.
+// caseWidth is the length from which the call, the expected and the actual
+// value of a case are broken into lines, so that the columns of the table stay
+// readable. The cells do not wrap: a wide table scrolls.
 const caseWidth = 36
 
 type writer struct{ strings.Builder }
@@ -274,7 +273,11 @@ func (w *writer) block(b blockView) {
 			w.expression(c.Call)
 			w.expression(c.Expected)
 			w.raw("<td>")
-			w.actual(c.Actual, c.Expected == throws)
+			if v, ok := actualValue(c.Actual); ok {
+				w.actual(v, false)
+			} else {
+				w.actual(c.Actual, c.Expected == throws)
+			}
 			if c.Error != "" {
 				w.raw(`<div class="err">`)
 				w.text(c.Error)
@@ -332,23 +335,60 @@ func (w *writer) block(b blockView) {
 // expression writes a table cell with an expression, broken into lines when it
 // is long.
 func (w *writer) expression(source string) {
-	s := extract.FormatExpression(source, caseWidth)
-	fits := true
-	for _, l := range strings.Split(s, "\n") {
-		fits = fits && utf8.RuneCountInString(l) <= caseWidth
-	}
-	// Wrapping the lines again would spoil the indentation.
-	switch {
-	case fits:
-		w.raw(`<td class="fits">`)
-	case s != source:
-		// Only the lines that are too long may wrap.
-		w.raw(`<td class="broken">`)
-	default:
-		w.raw("<td>")
-	}
-	w.expected(s)
+	w.raw("<td>")
+	w.expected(extract.FormatExpression(source, caseWidth))
 	w.raw("</td>")
+}
+
+// actualValue breaks an actual value into lines the way expression breaks
+// expected ones, so that the lines of the two line up, rather than where the
+// runtime broke them. It reports false for what is not an expression, such as
+// Map(1) { "a" => 1 } or an error with its stack trace, and for what may have
+// text of the value outside strings, as Symbol(a b) has: those are shown as
+// the runtime printed them.
+func actualValue(s string) (string, bool) {
+	if strings.HasPrefix(s, throws+" ") || strings.Contains(s, "\n    at ") {
+		return s, false
+	}
+	flat, ok := flatten(s)
+	if !ok {
+		return s, false
+	}
+	v, ok := extract.ParseExpression(flat, caseWidth)
+	if !ok {
+		return s, false
+	}
+	return v, true
+}
+
+// flatten puts a value on one line. It changes only the whitespace between
+// tokens: a line break and the indentation around it become a space. It
+// reports false when the value has a symbol.
+func flatten(s string) (string, bool) {
+	var b strings.Builder
+	ok := true
+	// A gap is the text between two tokens, so it has no strings in it.
+	gap := func(g string) {
+		ok = ok && !strings.Contains(g, "Symbol(")
+		lines := strings.Split(g, "\n")
+		for i := range lines {
+			if i > 0 {
+				lines[i] = strings.TrimLeft(lines[i], " \t\r")
+			}
+			if i+1 < len(lines) {
+				lines[i] = strings.TrimRight(lines[i], " \t\r")
+			}
+		}
+		b.WriteString(strings.Join(lines, " "))
+	}
+	pos := 0
+	for _, t := range extract.Tokens(s, "ts") {
+		gap(s[pos:t.Start])
+		b.WriteString(s[t.Start:t.End])
+		pos = t.End
+	}
+	gap(s[pos:])
+	return b.String(), ok
 }
 
 func (w *writer) output(label, s string) {

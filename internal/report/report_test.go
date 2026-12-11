@@ -137,7 +137,7 @@ func TestLongCasesAreBrokenInHTMLOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	const broken = "{\n  first: <span class=\"tok-string\">&#34;aaaaaaaaaaaaaaaaaaaa&#34;</span>,\n  second: <span class=\"tok-string\">&#34;bbbbbbbbbbbbbbbbbbbb&#34;</span>\n}"
-	if want := `<td class="fits">f(` + broken + `)</td><td class="fits">` + broken + "</td>"; !strings.Contains(out.Content, want) {
+	if want := `<td>f(` + broken + `)</td><td>` + broken + "</td>"; !strings.Contains(out.Content, want) {
 		t.Errorf("HTML lacks %q", want)
 	}
 	out, err = Render(p, results, Meta{Root: "/w"}, Options{Format: FormatJSON})
@@ -150,21 +150,6 @@ func TestLongCasesAreBrokenInHTMLOnly(t *testing.T) {
 	}
 	if c := got.Files[0].Blocks[0].Cases[0]; c.Call != "f("+arg+")" || c.Expected != arg {
 		t.Errorf("JSON case = %+v", c)
-	}
-}
-
-func TestCellsWrapOnlyLongLines(t *testing.T) {
-	long := `"` + strings.Repeat("a", 50) + `"`
-	for _, tt := range []struct{ in, want string }{
-		{"f(1)", `<td class="fits">`},
-		{"[" + long + ", 1]", `<td class="broken">`},
-		{long, "<td>"},
-	} {
-		w := &writer{}
-		w.expression(tt.in)
-		if !strings.HasPrefix(w.String(), tt.want) {
-			t.Errorf("%s: got %s, want %s", tt.in, w.String(), tt.want)
-		}
 	}
 }
 

@@ -371,15 +371,8 @@ table.cases td {
   border-bottom: 1px solid var(--line);
   vertical-align: top;
   font-family: var(--mono);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-table.cases td.fits {
+  /* Wrapped lines would not line up; .code scrolls instead. */
   white-space: pre;
-}
-/* Room for lines of caseWidth characters (html.go), plus the padding. */
-table.cases td.broken {
-  min-width: calc(36ch + 20px);
 }
 table.cases td:last-child {
   min-width: 240px;
