@@ -1,6 +1,6 @@
 {
   "name": "@askua/testscript",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "license": "MIT",
   "exports": {
     ".": "./mod.ts",
@@ -94,6 +94,7 @@
       "src/",
       "lib/wasm_exec.js",
       "lib/testscript_wasm.ts",
+      "lib/version.ts",
       "lib/THIRD_PARTY_NOTICES.txt",
       "README.md",
       "LICENSE"

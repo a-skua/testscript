@@ -7,6 +7,8 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
 
 - **使い方と仕様: [JSR のドキュメント](https://jsr.io/@askua/testscript/doc)**
   （`mod.ts` と `cli.ts` の JSDoc。書いてあることが仕様です）
+- **レビューのための JSDoc の書き方（AI エージェント向けの指示の例も）:** JSR
+  のドキュメントの「Writing for review」
 - 構想: [docs/DRAFT.md](docs/DRAFT.md)
 - 内部の設計: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - 公開手順: [docs/PUBLISH.md](docs/PUBLISH.md)
@@ -92,6 +94,7 @@ PR では `Report` ワークフローが `check:self` を（PR
 - `testscript_wasm.ts`: Wasm の埋め込み
 - `wasm_exec.js`: ビルドに使った Go の配布物からのコピー
 - `THIRD_PARTY_NOTICES.txt`: Wasm に含まれるソフトウェアのライセンス
+- `version.ts`: `deno.json` の `version`（`deno.json` は公開しないため）
 
 ## License
 
