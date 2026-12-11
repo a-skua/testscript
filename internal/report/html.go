@@ -188,11 +188,10 @@ func (w *writer) doc(d docView) {
 	if len(d.Params) > 0 {
 		w.raw("<h4>Parameters</h4>\n<dl class=\"params\">\n")
 		for _, t := range d.Params {
-			name, desc := splitParam(t.Head)
 			w.raw("<dt", classAttr(changedClass(t.Changed)), ">")
-			w.text(name)
+			w.text(t.Param)
 			w.raw("</dt><dd>")
-			w.raw(inlineMarkdown(desc))
+			w.raw(t.HeadHTML)
 			w.blocks(t.Blocks)
 			w.raw("</dd>\n")
 		}
@@ -206,7 +205,7 @@ func (w *writer) doc(d docView) {
 		for _, t := range d.Examples {
 			if t.Head != "" {
 				w.raw(`<div class="example-title`, changedClass(t.Changed), `">`)
-				w.raw(inlineMarkdown(t.Head))
+				w.raw(t.HeadHTML)
 				w.raw("</div>\n")
 			}
 			w.blocks(t.Blocks)
@@ -223,9 +222,9 @@ func (w *writer) tag(t tagView) {
 	w.raw("</h4>\n<div>")
 	if t.Head != "" {
 		if t.Changed {
-			w.raw(`<div class="text changed">`, markdown(t.Head), "</div>")
+			w.raw(`<div class="text changed">`, t.HeadHTML, "</div>")
 		} else {
-			w.raw(markdown(t.Head))
+			w.raw(t.HeadHTML)
 		}
 	}
 	w.blocks(t.Blocks)
@@ -414,9 +413,9 @@ func splitParam(head string) (string, string) {
 	return name, desc
 }
 
-// inlineMarkdown renders s as markdown without the surrounding <p>.
-func inlineMarkdown(s string) string {
-	h := strings.TrimSpace(markdown(s))
+// inlineHTML removes the <p> around rendered markdown of one paragraph.
+func inlineHTML(h string) string {
+	h = strings.TrimSpace(h)
 	if strings.HasPrefix(h, "<p>") && strings.HasSuffix(h, "</p>") && strings.Count(h, "<p>") == 1 {
 		return h[3 : len(h)-4]
 	}

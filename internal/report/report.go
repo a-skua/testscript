@@ -12,6 +12,7 @@ import (
 
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/extension"
+	"github.com/yuin/goldmark/parser"
 	gmrenderer "github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/util"
 
@@ -117,8 +118,13 @@ type blockView struct {
 }
 
 type tagView struct {
-	Name   string
-	Head   string
+	Name string
+	Head string
+	// HeadHTML is Head rendered: for a parameter only its description, and
+	// without the surrounding <p> for a parameter and an example.
+	HeadHTML string
+	// Param is the name of a parameter.
+	Param  string
 	Blocks []blockView
 	// Changed is set when the diff changes the tag's line, with its Head.
 	Changed bool
@@ -170,16 +176,30 @@ type pageView struct {
 
 var md = goldmark.New(
 	goldmark.WithExtensions(extension.GFM),
-	goldmark.WithRendererOptions(gmrenderer.WithNodeRenderers(util.Prioritized(escapeRawHTML{}, 0))),
+	goldmark.WithParserOptions(parser.WithInlineParsers(util.Prioritized(linkParser{}, 100))),
+	goldmark.WithRendererOptions(gmrenderer.WithNodeRenderers(
+		util.Prioritized(escapeRawHTML{}, 0),
+		util.Prioritized(linkRenderer{}, 0),
+	)),
 )
 
 // markdown renders markdown text; raw HTML in it is not passed through.
-func markdown(s string) string {
+// {@link} tags link where resolve says, or nowhere when it is nil.
+func markdown(s string, resolve resolver) string {
 	var buf bytes.Buffer
-	if err := md.Convert([]byte(s), &buf); err != nil {
+	pc := parser.NewContext()
+	if resolve != nil {
+		pc.Set(resolverKey, resolve)
+	}
+	if err := md.Convert([]byte(s), &buf, parser.WithContext(pc)); err != nil {
 		return "<p>" + html.EscapeString(s) + "</p>"
 	}
 	return buf.String()
+}
+
+// markdown renders text of the file being rendered.
+func (r *renderer) markdown(s string) string {
+	return markdown(s, r.links.resolve(r.fileIndex))
 }
 
 type renderer struct {
@@ -191,6 +211,10 @@ type renderer struct {
 	changes map[string]*diff.Lines
 	// lines are the changes to the file being rendered.
 	lines *diff.Lines
+	// links are the declarations {@link} tags link to.
+	links links
+	// fileIndex is the index of the file being rendered.
+	fileIndex int
 }
 
 // Render renders the report.
@@ -206,6 +230,11 @@ func Render(p *plan.Plan, results []Result, meta Meta, opts Options) (*Output, e
 			paths[i] = f.Path
 		}
 		r.changes = diff.Match(diff.Parse(opts.Diff), paths)
+	}
+	for i, f := range p.Files {
+		for j, s := range f.Symbols {
+			r.links.add(s.Name, i, symbolAnchor(i, j, s.Name))
+		}
 	}
 	for i, f := range p.Files {
 		fv := r.file(i, f)
@@ -254,6 +283,7 @@ func (r *renderer) rel(p string) string {
 
 func (r *renderer) file(i int, f plan.File) fileView {
 	r.lines = r.changes[f.Path]
+	r.fileIndex = i
 	fv := fileView{Anchor: anchor("file", i, path.Base(f.Path)), Path: r.rel(f.Path), Error: f.Error, Changed: r.lines != nil}
 	ctx := failCtx{file: fv.Path}
 	if f.Error != "" {
@@ -271,7 +301,7 @@ func (r *renderer) file(i int, f plan.File) fileView {
 		ctx.symbol = s.Name
 		d, st := r.doc(s.Doc, ctx)
 		fv.Symbols = append(fv.Symbols, symbolView{
-			Anchor:    anchor("sym", i*10000+j, s.Name),
+			Anchor:    symbolAnchor(i, j, s.Name),
 			Name:      s.Name,
 			Kind:      s.Kind,
 			Exported:  s.Exported,
@@ -300,6 +330,18 @@ func (r *renderer) doc(d plan.Doc, ctx failCtx) (docView, string) {
 		var tv tagView
 		tv.Name, tv.Head = t.Name, t.Head
 		tv.Changed = r.lines.Has(t.SourceLine)
+		switch t.Name {
+		case "param", "arg", "argument", "typeParam", "template":
+			var desc string
+			tv.Param, desc = splitParam(t.Head)
+			tv.HeadHTML = inlineHTML(r.markdown(desc))
+		case "example":
+			tv.HeadHTML = inlineHTML(r.markdown(t.Head))
+		default:
+			if t.Head != "" {
+				tv.HeadHTML = r.markdown(t.Head)
+			}
+		}
 		tv.Blocks, status = r.blocks(t.Blocks, ctx, status)
 		dv.Changed = dv.Changed || tv.Changed || anyChanged(tv.Blocks)
 		switch t.Name {
@@ -355,7 +397,7 @@ func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
 
 func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	if b.Kind != "code" {
-		return blockView{HTML: markdown(b.Text)}
+		return blockView{HTML: r.markdown(b.Text)}
 	}
 	bv := blockView{
 		IsCode:     true,
@@ -476,6 +518,11 @@ func merge(a, b string) string {
 		return b
 	}
 	return a
+}
+
+// symbolAnchor is the anchor of the j-th declaration of the i-th file.
+func symbolAnchor(i, j int, name string) string {
+	return anchor("sym", i*10000+j, name)
 }
 
 func anchor(prefix string, i int, name string) string {
