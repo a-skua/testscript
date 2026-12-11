@@ -9,6 +9,26 @@
  * [`@askua/testscript/cli`](https://jsr.io/@askua/testscript/doc/cli) are the
  * specification of testscript: what they do not describe may change.
  *
+ * ## Why
+ *
+ * testscript is made for reviewing changes, above all the many pull requests
+ * that AI agents write. Reviewers no longer read all the code, but they still
+ * read what an API is for and what its tests check. testscript puts both on
+ * one page, and with {@linkcode Options.diff} (`--diff`) marks what a pull
+ * request changes, so that a reviewer can answer three questions from the
+ * report alone:
+ *
+ * 1. **Why is it needed?** The description says what problem the declaration
+ *    solves.
+ * 2. **What can be done with it?** `ts` examples show how to use it, with
+ *    what they print.
+ * 3. **Is it right?** `test` cases state what it returns for ordinary, edge
+ *    and wrong inputs, each next to the actual result.
+ *
+ * The report answers only what the JSDoc says. On code without JSDoc it is
+ * empty, and a few passing examples prove little. So "test it with
+ * testscript" means "document it": see "Writing for review" below.
+ *
  * ## Quick start
  *
  * Write examples in the JSDoc comment of an exported function, say `add` in
@@ -52,6 +72,84 @@
  *
  * See [`@askua/testscript/cli`](https://jsr.io/@askua/testscript/doc/cli) for
  * the options and the files that are documented.
+ *
+ * ## Writing for review
+ *
+ * When you, or an AI agent, are asked to test code with testscript, write the
+ * JSDoc that a reviewer needs to accept the change without reading the code:
+ *
+ * - **Every declaration that the change adds or changes has a JSDoc
+ *   comment**, and every module a `@module` comment. testscript reports
+ *   nothing about code without one.
+ * - **The description says why**: the problem it solves, when to use it and
+ *   when not, and how it differs from what already exists. It does not repeat
+ *   the signature.
+ * - **A `ts` example shows the intended use** and prints the results with
+ *   `console.log`, so that the report shows them. Show how errors are handled
+ *   too.
+ * - **`test` cases are the specification**: the ordinary inputs, the edges
+ *   (empty, zero, negative, the largest, Unicode, …) and the inputs that are
+ *   rejected (`throws`). `//` comments group them and say why they matter.
+ * - **The examples cover the change.** A bug fix adds the case that failed
+ *   before it. A new option has a case with it and one without it.
+ * - **Related declarations are linked** with &#123;@link name}, so that a
+ *   reviewer can follow them in the report.
+ * - What a passing example cannot show, such as failures, side effects or
+ *   speed, goes into the usual tests, and the description says so.
+ *
+ * For example:
+ *
+ * ````md
+ * Parses a TCP port from configuration, such as an environment variable.
+ * Unlike `Number`, it rejects what is not a port instead of returning `NaN`
+ * or a fraction, so that a wrong setting fails at startup.
+ *
+ * ```test
+ * // Ordinary ports
+ * ("80"): 80
+ * ("8080"): 8080
+ * // The smallest and the largest
+ * ("1"): 1
+ * ("65535"): 65535
+ * // Not a port
+ * ("0"): throws
+ * ("65536"): throws
+ * ("80.5"): throws
+ * (""): throws
+ * ```
+ *
+ * @example Fall back to a default
+ * ```ts
+ * let port = 8080;
+ * try {
+ *   port = parsePort("http");
+ * } catch (e) {
+ *   console.log((e as Error).message);
+ * }
+ * console.log(port);
+ * ```
+ * ````
+ *
+ * Then make the report of the change and read it as the reviewer will:
+ *
+ * ```sh
+ * git diff origin/main | deno run -A jsr:@askua/testscript/cli --diff - src
+ * ```
+ *
+ * Every declaration marked `changed` should have a description, examples and
+ * cases, and nothing should fail. Link the report from the pull request, or
+ * have CI upload it.
+ *
+ * To ask an agent for this, in `AGENTS.md` or `CLAUDE.md` for example:
+ *
+ * ```md
+ * Test with testscript (https://jsr.io/@askua/testscript/doc): follow its
+ * "Writing for review". Give every declaration you add or change a JSDoc
+ * comment that says why it exists, shows its use in a `ts` example and
+ * specifies it with `test` cases, edge and error cases included. Run it with
+ * `--diff` against the base branch, and check that every changed declaration
+ * is documented and passes.
+ * ```
  *
  * ## What is documented
  *
@@ -205,6 +303,21 @@
  * - `tsx` and `jsx` blocks do not run.
  * - Files whose names contain `#`, `?` or `%` need `--no-check`: `tsc` cannot
  *   resolve their imports.
+ *
+ * ## Links
+ *
+ * In the HTML report, the JSDoc tags &#123;@link name}, &#123;@linkcode name}
+ * and &#123;@linkplain name} link to the declaration `name`:
+ *
+ * - &#123;@linkcode name} shows the name as code. &#123;@link name | text}
+ *   and &#123;@link name text} show the text instead.
+ * - A name is looked up in the same file first, then in the other files of
+ *   the report in their order. `Point.norm` and `Point#norm` both find the
+ *   method `norm`. A member without a JSDoc comment, such as a property of an
+ *   interface, links to its owner.
+ * - A URL that starts with `https://` or `http://` links to it.
+ * - A name that is not in the report is shown without a link.
+ * - A tag is on one line. In code spans and code blocks, it is only text.
  *
  * ## Reports
  *
