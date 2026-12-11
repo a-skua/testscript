@@ -44,6 +44,18 @@ func TestRender(t *testing.T) {
 	}
 }
 
+func TestRenderDiffOfModuleTag(t *testing.T) {
+	// A module comment with only a tag, which is not shown.
+	p := plan.Build([]plan.Input{{Path: "/w/m.ts", Text: "/**\n * @module\n */\nexport const x = 1;\n"}})
+	out, err := Render(p, nil, Meta{Root: "/w"}, Options{Diff: "+++ m.ts\n@@ -2 +2 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `<span class="badge changed">1 changed</span>`; !strings.Contains(out.Content, want) {
+		t.Errorf("HTML lacks %q", want)
+	}
+}
+
 func TestFirstLine(t *testing.T) {
 	for _, tt := range []struct{ name, stderr, want string }{
 		{"deno", "Check file:///w/x.ts\nerror: Uncaught Error: boom\n    at x.ts:1:7\n", "error: Uncaught Error: boom"},
@@ -222,6 +234,21 @@ func TestRenderDiff(t *testing.T) {
 	}
 	if !strings.Contains(out.Content, `<div class="code pass changed">`) {
 		t.Error("removing lines does not mark the block")
+	}
+
+	// The description, on line 2 below "/**", and the @param line.
+	out, err = Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ math.ts\n@@ -2 +2 @@\n-x\n+y\n@@ -12 +12 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		"<div class=\"text changed\"><p>Adds <code>a</code>",
+		`<dt class="changed">a</dt>`,
+		`<article class="symbol fail changed"`,
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
 	}
 
 	for _, d := range []string{"", "+++ other.ts\n@@ -6 +6 @@\n-x\n+y\n"} {

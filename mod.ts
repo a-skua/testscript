@@ -291,10 +291,11 @@
  *   matches the end of a documented file's path. When it matches no file
  *   as a whole, it is tried without its first component, such as the `a/`
  *   and `b/` of git. The longest match wins.
- * - The HTML report marks the changed files, declarations, text, code
- *   blocks and their changed lines, and `test` cases, and counts the changed
- *   declarations. A declaration changes when anything from its JSDoc
- *   comment to its end does.
+ * - The HTML report marks the changed files, declarations, text (the text
+ *   of tags such as `@param` too), code blocks and their changed lines, and
+ *   `test` cases, and counts the changed declarations and module comments.
+ *   A declaration changes when anything from its JSDoc comment to its end
+ *   does.
  * - The JSON report adds `"changed": true` to the changed files, blocks and
  *   cases.
  * - The diff changes only what is marked: every example still runs.

@@ -415,6 +415,11 @@ nav .file.changed {
 article.symbol.changed {
   box-shadow: inset 3px 0 var(--changed);
 }
+dl.params dt.changed {
+  box-shadow: inset 2px 0 var(--changed);
+  padding-left: 8px;
+}
+.example-title.changed,
 .text.changed {
   box-shadow: inset 2px 0 var(--changed);
   padding-left: 10px;

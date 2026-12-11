@@ -120,6 +120,8 @@ type tagView struct {
 	Name   string
 	Head   string
 	Blocks []blockView
+	// Changed is set when the diff changes the tag's line, with its Head.
+	Changed bool
 }
 
 type docView struct {
@@ -128,6 +130,9 @@ type docView struct {
 	Returns     []tagView
 	Examples    []tagView
 	Other       []tagView
+	// Changed is set when the diff changes a block or a tag's line of the
+	// comment, even one that is not shown.
+	Changed bool
 }
 
 type symbolView struct {
@@ -204,7 +209,7 @@ func Render(p *plan.Plan, results []Result, meta Meta, opts Options) (*Output, e
 	}
 	for i, f := range p.Files {
 		fv := r.file(i, f)
-		if fv.Doc != nil && docChanged(*fv.Doc) {
+		if fv.Doc != nil && fv.Doc.Changed {
 			page.Changed++
 		}
 		for _, s := range fv.Symbols {
@@ -273,7 +278,7 @@ func (r *renderer) file(i int, f plan.File) fileView {
 			Signature: s.Signature,
 			Line:      s.Line,
 			Status:    st,
-			Changed:   r.lines.Touches(s.DocLine, s.EndLine) || docChanged(d),
+			Changed:   r.lines.Touches(s.DocLine, s.EndLine) || d.Changed,
 			Doc:       d,
 		})
 		fv.Status = merge(fv.Status, st)
@@ -290,10 +295,13 @@ func (r *renderer) doc(d plan.Doc, ctx failCtx) (docView, string) {
 	var dv docView
 	status := none
 	dv.Description, status = r.blocks(d.Description, ctx, status)
+	dv.Changed = anyChanged(dv.Description)
 	for _, t := range d.Tags {
 		var tv tagView
 		tv.Name, tv.Head = t.Name, t.Head
+		tv.Changed = r.lines.Has(t.SourceLine)
 		tv.Blocks, status = r.blocks(t.Blocks, ctx, status)
+		dv.Changed = dv.Changed || tv.Changed || anyChanged(tv.Blocks)
 		switch t.Name {
 		case "param", "arg", "argument", "typeParam", "template":
 			dv.Params = append(dv.Params, tv)
@@ -452,20 +460,11 @@ func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	return bv
 }
 
-// docChanged reports whether a block of the comment changed.
-func docChanged(d docView) bool {
-	for _, b := range d.Description {
+// anyChanged reports whether the diff changes one of the blocks.
+func anyChanged(bs []blockView) bool {
+	for _, b := range bs {
 		if b.Changed {
 			return true
-		}
-	}
-	for _, tags := range [][]tagView{d.Params, d.Returns, d.Examples, d.Other} {
-		for _, t := range tags {
-			for _, b := range t.Blocks {
-				if b.Changed {
-					return true
-				}
-			}
 		}
 	}
 	return false

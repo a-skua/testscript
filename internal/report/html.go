@@ -63,6 +63,15 @@ func (w *writer) changed(changed bool) {
 	}
 }
 
+// classAttr returns a class attribute for classes that start with a space,
+// as changedClass returns them.
+func classAttr(classes string) string {
+	if classes == "" {
+		return ""
+	}
+	return ` class="` + classes[1:] + `"`
+}
+
 // changedClass returns the class of something the diff changed.
 func changedClass(changed bool) string {
 	if changed {
@@ -181,7 +190,7 @@ func (w *writer) doc(d docView) {
 		w.raw("<h4>Parameters</h4>\n<dl class=\"params\">\n")
 		for _, t := range d.Params {
 			name, desc := splitParam(t.Head)
-			w.raw("<dt>")
+			w.raw("<dt", classAttr(changedClass(t.Changed)), ">")
 			w.text(name)
 			w.raw("</dt><dd>")
 			w.raw(inlineMarkdown(desc))
@@ -197,7 +206,7 @@ func (w *writer) doc(d docView) {
 		w.raw("<h4>Examples</h4>\n")
 		for _, t := range d.Examples {
 			if t.Head != "" {
-				w.raw(`<div class="example-title">`)
+				w.raw(`<div class="example-title`, changedClass(t.Changed), `">`)
 				w.raw(inlineMarkdown(t.Head))
 				w.raw("</div>\n")
 			}
@@ -214,7 +223,11 @@ func (w *writer) tag(t tagView) {
 	w.text(t.Name)
 	w.raw("</h4>\n<div>")
 	if t.Head != "" {
-		w.raw(markdown(t.Head))
+		if t.Changed {
+			w.raw(`<div class="text changed">`, markdown(t.Head), "</div>")
+		} else {
+			w.raw(markdown(t.Head))
+		}
 	}
 	w.blocks(t.Blocks)
 	w.raw("</div>\n")
