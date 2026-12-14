@@ -445,9 +445,16 @@ table.cases tr.changed td.status {
   font-style: italic;
 }
 
-/* The filters: radio buttons, hidden, that the labels in the summary check. */
+/* The filters: radio buttons, hidden where their labels are, that the
+   labels check. */
+.filters {
+  position: relative;
+}
 input.filter {
   position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
   opacity: 0;
   pointer-events: none;
 }

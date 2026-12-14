@@ -144,12 +144,6 @@ func writePage(p pageView) string {
 		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")
 	w.text(p.Meta.Title)
 	w.raw("</title>\n<style>\n", styleCSS, "</style>\n</head>\n<body>\n")
-	w.raw(`<input type="radio" name="filter" id="filter-all" class="filter" checked>`, "\n")
-	for _, f := range filters {
-		if p.shown(f.class) {
-			w.raw(`<input type="radio" name="filter" id="filter-`, f.class, `" class="filter">`, "\n")
-		}
-	}
 	w.raw("<div class=\"layout\">\n")
 
 	// Navigation.
@@ -199,10 +193,13 @@ func writePage(p pageView) string {
 		w.text(" · " + p.Meta.Root)
 	}
 	w.raw("</div>\n")
-	w.raw(`<div class="filters"><span>Show</span><label for="filter-all">all</label>`)
+	// Each radio button is next to its label, so that the focus scrolls the
+	// label into view.
+	w.raw(`<div class="filters"><span>Show</span>`,
+		`<input type="radio" name="filter" id="filter-all" class="filter" checked><label for="filter-all">all</label>`)
 	for _, f := range filters {
 		if p.shown(f.class) {
-			w.raw(`<label for="filter-`, f.class, `">`, f.label, `</label>`)
+			w.raw(`<input type="radio" name="filter" id="filter-`, f.class, `" class="filter"><label for="filter-`, f.class, `">`, f.label, `</label>`)
 		}
 	}
 	w.raw("</div>\n</div>\n")

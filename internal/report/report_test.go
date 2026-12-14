@@ -264,9 +264,12 @@ func TestRenderFilters(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{
-		// Only the filters that show something.
-		`<div class="filters"><span>Show</span><label for="filter-all">all</label><label for="filter-changed">changed</label><label for="filter-pass">passed</label><label for="filter-ignored">ignored</label></div>`,
-		`<input type="radio" name="filter" id="filter-all" class="filter" checked>`,
+		// Only the filters that show something, each radio button next to its label.
+		`<div class="filters"><span>Show</span>` +
+			`<input type="radio" name="filter" id="filter-all" class="filter" checked><label for="filter-all">all</label>` +
+			`<input type="radio" name="filter" id="filter-changed" class="filter"><label for="filter-changed">changed</label>` +
+			`<input type="radio" name="filter" id="filter-pass" class="filter"><label for="filter-pass">passed</label>` +
+			`<input type="radio" name="filter" id="filter-ignored" class="filter"><label for="filter-ignored">ignored</label></div>`,
 		`<section class="file has-changed has-pass has-ignored" id="`,
 		`<section class="file" id="`, // n.ts: nothing to filter
 		`<div class="doc module item">`,
