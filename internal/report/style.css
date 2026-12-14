@@ -445,6 +445,62 @@ table.cases tr.changed td.status {
   font-style: italic;
 }
 
+/* The filters: radio buttons, hidden, that the labels in the summary check. */
+input.filter {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.summary .filters {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.filters span {
+  margin-right: 2px;
+}
+.filters label {
+  cursor: pointer;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  user-select: none;
+}
+.filters label:hover {
+  border-color: var(--muted);
+}
+body:has(#filter-all:checked) label[for="filter-all"],
+body:has(#filter-fail:checked) label[for="filter-fail"],
+body:has(#filter-changed:checked) label[for="filter-changed"],
+body:has(#filter-pass:checked) label[for="filter-pass"],
+body:has(#filter-ignored:checked) label[for="filter-ignored"] {
+  color: var(--bg);
+  background: var(--ink);
+  border-color: var(--ink);
+}
+body:has(#filter-all:focus-visible) label[for="filter-all"],
+body:has(#filter-fail:focus-visible) label[for="filter-fail"],
+body:has(#filter-changed:focus-visible) label[for="filter-changed"],
+body:has(#filter-pass:focus-visible) label[for="filter-pass"],
+body:has(#filter-ignored:focus-visible) label[for="filter-ignored"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+/* A filter hides the items without its class, and the files without one. */
+body:has(#filter-fail:checked) :is(.item:not(.fail), .file:not(.has-fail)),
+body:has(#filter-changed:checked)
+  :is(.item:not(.changed), .file:not(.has-changed)),
+body:has(#filter-pass:checked) :is(.item:not(.pass), .file:not(.has-pass)),
+body:has(#filter-ignored:checked)
+  :is(.item:not(.ignored), .file:not(.has-ignored)) {
+  display: none;
+}
+
 @media (max-width: 800px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);

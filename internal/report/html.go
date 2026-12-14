@@ -71,6 +71,65 @@ func classAttr(classes string) string {
 	return ` class="` + classes[1:] + `"`
 }
 
+// filters are the views of the HTML report, each with what it shows: an
+// item of the report (a declaration, a module comment or the error of a file)
+// is shown when it has the class of the filter. The report has no JavaScript,
+// so the filters are radio buttons that its style sheet reads.
+var filters = []struct{ class, label string }{
+	{fail, "failed"},
+	{"changed", "changed"},
+	{pass, "passed"},
+	{ignored, "ignored"},
+}
+
+// shown reports whether the filter of a class has something to show. The
+// summary counts blocks, not items: a declaration with an ignored block and a
+// passing one has passed, so it does not tell.
+func (p pageView) shown(class string) bool {
+	for _, f := range p.Files {
+		if strings.Contains(f.hasClass()+" ", " has-"+class+" ") {
+			return true
+		}
+	}
+	return false
+}
+
+// itemClass returns the classes of an item of the report, which the filters
+// read, starting with a space.
+func itemClass(status string, changed bool) string {
+	c := " item"
+	if status != "" {
+		c += " " + status
+	}
+	return c + changedClass(changed)
+}
+
+// hasClass returns the classes of a file that say what the filters show of
+// it, starting with a space.
+func (f fileView) hasClass() string {
+	has := map[string]bool{}
+	add := func(status string, changed bool) {
+		has[status] = true
+		has["changed"] = has["changed"] || changed
+	}
+	if f.Error != "" {
+		add(fail, false)
+	}
+	if f.Doc != nil {
+		add(f.DocStatus, f.Doc.Changed)
+	}
+	for _, s := range f.Symbols {
+		add(s.Status, s.Changed)
+	}
+	c := ""
+	for _, x := range filters {
+		if has[x.class] {
+			c += " has-" + x.class
+		}
+	}
+	return c
+}
+
 // changedClass returns the class of something the diff changed.
 func changedClass(changed bool) string {
 	if changed {
@@ -84,7 +143,14 @@ func writePage(p pageView) string {
 	w.raw("<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n",
 		"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>")
 	w.text(p.Meta.Title)
-	w.raw("</title>\n<style>\n", styleCSS, "</style>\n</head>\n<body>\n<div class=\"layout\">\n")
+	w.raw("</title>\n<style>\n", styleCSS, "</style>\n</head>\n<body>\n")
+	w.raw(`<input type="radio" name="filter" id="filter-all" class="filter" checked>`, "\n")
+	for _, f := range filters {
+		if p.shown(f.class) {
+			w.raw(`<input type="radio" name="filter" id="filter-`, f.class, `" class="filter">`, "\n")
+		}
+	}
+	w.raw("<div class=\"layout\">\n")
 
 	// Navigation.
 	w.raw("<nav>\n<h1>")
@@ -93,11 +159,11 @@ func writePage(p pageView) string {
 	w.text(p.Meta.GeneratedAt)
 	w.raw("</div>\n<ul>\n")
 	for _, f := range p.Files {
-		w.raw(`<li class="file`, changedClass(f.Changed), `"><a href="#`, w.attr(f.Anchor), `">`)
+		w.raw(`<li class="file`, changedClass(f.Changed), f.hasClass(), `"><a href="#`, w.attr(f.Anchor), `">`)
 		w.text(f.Path)
 		w.raw("</a></li>\n")
 		for _, s := range f.Symbols {
-			w.raw(`<li class="sym`, changedClass(s.Changed), `"><span class="dot `, s.Status, `" title="`, statusLabel(s.Status), `"></span><a href="#`, w.attr(s.Anchor), `">`)
+			w.raw(`<li class="sym`, itemClass(s.Status, s.Changed), `"><span class="dot `, s.Status, `" title="`, statusLabel(s.Status), `"></span><a href="#`, w.attr(s.Anchor), `">`)
 			w.text(s.Name)
 			w.raw("</a></li>\n")
 		}
@@ -132,6 +198,13 @@ func writePage(p pageView) string {
 	if p.Meta.Root != "" {
 		w.text(" · " + p.Meta.Root)
 	}
+	w.raw("</div>\n")
+	w.raw(`<div class="filters"><span>Show</span><label for="filter-all">all</label>`)
+	for _, f := range filters {
+		if p.shown(f.class) {
+			w.raw(`<label for="filter-`, f.class, `">`, f.label, `</label>`)
+		}
+	}
 	w.raw("</div>\n</div>\n")
 
 	for _, f := range p.Files {
@@ -142,19 +215,19 @@ func writePage(p pageView) string {
 }
 
 func (w *writer) file(f fileView) {
-	w.raw(`<section class="file" id="`, w.attr(f.Anchor), `">`, "\n<h2>")
+	w.raw(`<section class="file`, f.hasClass(), `" id="`, w.attr(f.Anchor), `">`, "\n<h2>")
 	w.text(f.Path)
 	w.raw(" ")
 	w.badge(f.Status)
 	w.changed(f.Changed)
 	w.raw("</h2>\n")
 	if f.Error != "" {
-		w.raw(`<div class="error-box">`)
+		w.raw(`<div class="error-box item fail">`)
 		w.text(f.Error)
 		w.raw("</div>\n")
 	}
 	if f.Doc != nil {
-		w.raw(`<div class="doc">`)
+		w.raw(`<div class="doc module`, itemClass(f.DocStatus, f.Doc.Changed), `">`)
 		w.doc(*f.Doc)
 		w.raw("</div>\n")
 	}
@@ -162,7 +235,7 @@ func (w *writer) file(f fileView) {
 		w.raw(`<p class="empty">No documented declarations.</p>`)
 	}
 	for _, s := range f.Symbols {
-		w.raw(`<article class="symbol `, s.Status, changedClass(s.Changed), `" id="`, w.attr(s.Anchor), `">`, "\n<h3>")
+		w.raw(`<article class="symbol`, itemClass(s.Status, s.Changed), `" id="`, w.attr(s.Anchor), `">`, "\n<h3>")
 		w.raw(`<span class="name">`)
 		w.text(s.Name)
 		w.raw(`</span> <span class="badge kind">`)

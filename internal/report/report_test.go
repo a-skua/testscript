@@ -168,9 +168,9 @@ func TestRenderDiff(t *testing.T) {
 	}
 	for _, s := range []string{
 		`<span class="badge changed">1 changed</span>`,
-		`<li class="file changed">`,
-		`<li class="sym changed">`,
-		`<article class="symbol fail changed"`,
+		`<li class="file changed has-fail has-changed">`,
+		`<li class="sym item fail changed">`,
+		`<article class="symbol item fail changed"`,
 		`<div class="code fail changed">`,
 		`<tr class="pass"><td`,
 		`<tr class="fail changed"><td`,
@@ -199,7 +199,7 @@ func TestRenderDiff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.Content, `<article class="symbol fail changed"`) || strings.Contains(out.Content, `<div class="code fail changed">`) {
+	if !strings.Contains(out.Content, `<article class="symbol item fail changed"`) || strings.Contains(out.Content, `<div class="code fail changed">`) {
 		t.Error("a change to the body does not mark only the declaration")
 	}
 
@@ -229,7 +229,7 @@ func TestRenderDiff(t *testing.T) {
 	for _, s := range []string{
 		"<div class=\"text changed\"><p>Adds <code>a</code>",
 		`<dt class="changed">a</dt>`,
-		`<article class="symbol fail changed"`,
+		`<article class="symbol item fail changed"`,
 	} {
 		if !strings.Contains(out.Content, s) {
 			t.Errorf("HTML lacks %q", s)
@@ -247,6 +247,53 @@ func TestRenderDiff(t *testing.T) {
 		}
 		if (d == "") == strings.Contains(out.Content, "0 changed") {
 			t.Errorf("diff %q: wrong count", d)
+		}
+	}
+}
+
+func TestRenderFilters(t *testing.T) {
+	const text = "/**\n * Module.\n * @module\n */\n\n" +
+		"/**\n * ```test\n * (1): 1\n * ```\n */\nexport function a(x: number) { return x; }\n\n" +
+		"/**\n * ```ts ignore\n * a(1);\n * ```\n */\nexport function b() {}\n\n" +
+		"/** No examples. */\nexport function c() {}\n"
+	p := plan.Build([]plan.Input{{Path: "/w/m.ts", Text: text}, {Path: "/w/n.ts", Text: "/** N. */\nexport const n = 1;\n"}})
+	results := []Result{{ID: "job1", Code: 0, Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"1"}]` + "\n"}}
+
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ m.ts\n@@ -8 +8 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		// Only the filters that show something.
+		`<div class="filters"><span>Show</span><label for="filter-all">all</label><label for="filter-changed">changed</label><label for="filter-pass">passed</label><label for="filter-ignored">ignored</label></div>`,
+		`<input type="radio" name="filter" id="filter-all" class="filter" checked>`,
+		`<section class="file has-changed has-pass has-ignored" id="`,
+		`<section class="file" id="`, // n.ts: nothing to filter
+		`<div class="doc module item">`,
+		`<article class="symbol item pass changed" id="`,
+		`<article class="symbol item ignored" id="`,
+		`<article class="symbol item" id="`,
+		`<li class="sym item pass changed">`,
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+	if strings.Contains(out.Content, `id="filter-fail"`) {
+		t.Error("HTML has the filter of failures without any")
+	}
+
+	// The summary counts an ignored block, but the declaration has passed.
+	html := writePage(pageView{Summary: Summary{Passed: 1, Ignored: 1}, Files: []fileView{{Path: "p.ts", Symbols: []symbolView{{Name: "p", Status: pass}}}}})
+	if strings.Contains(html, `id="filter-ignored"`) || !strings.Contains(html, `id="filter-pass"`) {
+		t.Error("the filters do not follow the declarations")
+	}
+
+	// The error of a file is a failure of its own.
+	html = writePage(pageView{Summary: Summary{Failed: 1}, Files: []fileView{{Path: "e.ts", Error: "boom", Status: fail}}})
+	for _, s := range []string{`<label for="filter-fail">failed</label>`, `<section class="file has-fail" id="`, `<div class="error-box item fail">`} {
+		if !strings.Contains(html, s) {
+			t.Errorf("HTML lacks %q", s)
 		}
 	}
 }
