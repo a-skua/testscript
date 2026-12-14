@@ -118,21 +118,40 @@ interface Args {
  * ```test
  * ([]): { paths: [], quiet: false, check: true, runtimeFlags: [], help: false }
  * (["-q", "src", "--", "--allow-read"]): { paths: ["src"], quiet: true, check: true, runtimeFlags: ["--allow-read"], help: false }
- * // Every option
+ * ```
+ *
+ * @example Every option, by its short name and by its long one
+ * ```test
  * (["-o", "out.json", "-f", "json", "-r", "node", "--no-check", "--tsc", "x/tsc", "-j", "4", "--timeout", "500", "--title", "T", "--diff", "pr.diff", "src", "lib/a.ts"]): { paths: ["src", "lib/a.ts"], output: "out.json", format: "json", runtime: "node", check: false, tsc: "x/tsc", jobs: 4, timeoutMs: 500, title: "T", diff: "pr.diff", quiet: false, runtimeFlags: [], help: false }
- * // --diff - reads the diff from stdin
- * (["--diff", "-", "src"]): { paths: ["src"], diff: "-", quiet: false, check: true, runtimeFlags: [], help: false }
  * (["--output", "a.html", "--format", "html", "--runtime", "deno", "--jobs", "1", "--quiet", "--help"]): { paths: [], output: "a.html", format: "html", runtime: "deno", jobs: 1, quiet: true, check: true, runtimeFlags: [], help: true }
- * // Everything after -- goes to the runtime, options too
+ * ```
+ *
+ * @example `--diff -` reads the diff from stdin
+ * ```test
+ * (["--diff", "-", "src"]): { paths: ["src"], diff: "-", quiet: false, check: true, runtimeFlags: [], help: false }
+ * ```
+ *
+ * @example Everything after `--` goes to the runtime, options too
+ * ```test
  * (["src", "--", "-q", "--allow-env"]): { paths: ["src"], quiet: false, check: true, runtimeFlags: ["-q", "--allow-env"], help: false }
- * // A lone - is a path
+ * ```
+ *
+ * @example A lone `-` is a path
+ * ```test
  * (["-"]): { paths: ["-"], quiet: false, check: true, runtimeFlags: [], help: false }
+ * ```
+ *
+ * @example An unknown option, a missing value and a wrong one
+ * ```test
  * (["--unknown"]): throws
  * (["--output"]): throws
  * (["--diff"]): throws
  * (["--format", "xml"]): throws
  * (["--runtime", "bun"]): throws
- * // -j takes a positive integer, --timeout a positive number
+ * ```
+ *
+ * @example `-j` takes a positive integer, `--timeout` a positive number
+ * ```test
  * (["-j", "0"]): throws
  * (["-j", "1.5"]): throws
  * (["--timeout", "x"]): throws

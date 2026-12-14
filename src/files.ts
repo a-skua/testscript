@@ -23,14 +23,23 @@ const SKIP_DIR = new Set(["node_modules", "vendor", "coverage"]);
  * ("util.js"): true
  * ("App.jsx"): true
  * ("index.mjs"): true
- * // Other extensions
+ * ```
+ *
+ * @example Other extensions
+ * ```test
  * ("index.cts"): false
  * ("README.md"): false
- * // Declarations and tests
+ * ```
+ *
+ * @example Declarations and tests
+ * ```test
  * ("types.d.ts"): false
  * ("math_test.ts"): false
  * ("math.test.mjs"): false
- * // Hidden files, including testscript's temporary files
+ * ```
+ *
+ * @example Hidden files, including testscript's temporary files
+ * ```test
  * (".eslintrc.js"): false
  * (".testscript-123-0a1b2c3d-job1.ts"): false
  * ```

@@ -31,7 +31,10 @@ export function add(a: number, b: number): number {
  * ```test
  * (6, 3): 2
  * (1, 4): 0.25
- * // dividing by zero throws a RangeError
+ * ```
+ *
+ * @example Dividing by zero throws a RangeError
+ * ```test
  * (1, 0): throws
  * ```
  *

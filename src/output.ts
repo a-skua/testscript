@@ -23,7 +23,10 @@ function basename(p: string): string {
  * ```test
  * ("/a", "/a/b/c.ts"): "b/c.ts"
  * ("/a/", "/a/b/c.ts"): "b/c.ts"
- * // Outside of root
+ * ```
+ *
+ * @example Outside of root
+ * ```test
  * ("/a", "/ab/c.ts"): "/ab/c.ts"
  * ```
  */
@@ -52,11 +55,20 @@ export function relative(root: string, p: string): string {
  * ("    at /w/.testscript-1-0a1b2c3d-job1.ts:3:1", file, job, "/w"): "    at math.ts:42:1"
  * (".testscript-1-0a1b2c3d-job1.mts(3,5): error TS2322: Bad.", "/w/.testscript-1-0a1b2c3d-job1.mts", job, "/w"): "math.ts:42:5: error TS2322: Bad."
  * ("error in /w/.testscript-1-0a1b2c3d-job1.ts", file, job, "/w"): "error in math.ts"
- * // A generated line
+ * ```
+ *
+ * @example A generated line
+ * ```test
  * ("    at file:///w/.testscript-1-0a1b2c3d-job1.ts:1:1", file, job, "/w"): "    at math.ts:40 (generated line 1)"
- * // Outside of cwd
+ * ```
+ *
+ * @example Outside of cwd
+ * ```test
  * ("    at file:///w/.testscript-1-0a1b2c3d-job1.ts:2:7", file, job, "/v"): "    at /w/math.ts:41:7"
- * // Noise
+ * ```
+ *
+ * @example Noise
+ * ```test
  * ("\x1b[31merror\x1b[0m: boom\n", file, job, "/w"): "error: boom\n"
  * ("error: boom\n    hint: try again\n", file, job, "/w"): "error: boom\n"
  * ("Error: boom\n    at node:internal/main:1:1\n\nNode.js v24.0.1\n", file, job, "/w"): "Error: boom\n\n"
