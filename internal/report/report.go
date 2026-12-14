@@ -154,13 +154,15 @@ type symbolView struct {
 }
 
 type fileView struct {
-	Anchor  string
-	Path    string
-	Error   string
-	Doc     *docView
-	Status  string
-	Changed bool
-	Symbols []symbolView
+	Anchor string
+	Path   string
+	Error  string
+	Doc    *docView
+	// DocStatus is the status of the examples of the module comment.
+	DocStatus string
+	Status    string
+	Changed   bool
+	Symbols   []symbolView
 }
 
 type pageView struct {
@@ -295,6 +297,7 @@ func (r *renderer) file(i int, f plan.File) fileView {
 		ctx.symbol = "(module)"
 		d, st := r.doc(*f.Doc, ctx)
 		fv.Doc = &d
+		fv.DocStatus = st
 		fv.Status = merge(fv.Status, st)
 	}
 	for j, s := range f.Symbols {

@@ -391,6 +391,18 @@
  * }
  * ```
  *
+ * The HTML report can be read a part at a time: the filters in the summary
+ * show only the declarations and module comments with a label, and the files
+ * that have any.
+ *
+ * - `failed`, `passed` and `ignored` are the status of the examples: a
+ *   declaration has failed if any of them fails, else passed if any passes,
+ *   else is ignored if any is ignored. `failed` also shows the files that
+ *   could not be read or parsed.
+ * - `changed` shows what a diff changes (see "Changes" below).
+ * - A filter is there only when it has something to show, and `all` shows
+ *   everything again.
+ *
  * ## Changes
  *
  * Given a unified diff ({@linkcode Options.diff}, `--diff`), the report
