@@ -22,6 +22,18 @@ function bytesOf(v: object): Uint8Array | undefined {
   return undefined;
 }
 
+// The string of an object whose toString is its own rather than a built-in
+// one, such as that of a class of the program. Built-in toString functions
+// are native code; others have their source.
+function ownString(v: unknown): string | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const f = (v as { toString?: unknown }).toString;
+  if (typeof f !== "function" || /\{\s*\[native code\]\s*\}\s*$/.test(Function.prototype.toString.call(f))) {
+    return undefined;
+  }
+  return String(f.call(v));
+}
+
 // Whether each entry of a equals a different entry of b, in any order.
 function equalEntries(a: unknown[], b: unknown[], seen: Map<object, object>): boolean {
   const rest = [...b];
@@ -39,6 +51,10 @@ function equal(a: unknown, b: unknown, seen = new Map<object, object>()): boolea
   if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
   if (seen.get(a) === b) return true;
   seen.set(a, b);
+  // Objects with their own toString are compared by it, as those that keep
+  // their content in private fields must be.
+  const s = ownString(a);
+  if (s !== undefined) return s === ownString(b);
   if (a instanceof Date) return a.getTime() === (b as Date).getTime();
   if (a instanceof RegExp) return String(a) === String(b);
   if (a instanceof Number || a instanceof String || a instanceof Boolean) return Object.is(a.valueOf(), b.valueOf());
@@ -76,6 +92,12 @@ function withoutFrames(s: string): string {
 }
 
 function show(v: unknown): string {
+  try {
+    const s = ownString(v);
+    if (s !== undefined) return s;
+  } catch {
+    // Shown as the runtime shows it.
+  }
   return withoutFrames(inspect(v, host.Deno
     ? { depth: 8, colors: false, strAbbreviateSize: 1000, iterableLimit: 200 }
     : { depth: 8, colors: false, maxStringLength: 1000, maxArrayLength: 200 }));
