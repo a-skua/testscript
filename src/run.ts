@@ -223,10 +223,16 @@ async function runChecked(
  * ("/a/b", "c/../d.ts"): "/a/b/d.ts"
  * ("/a/b", "/x/y"): "/x/y"
  * ("/a/b", "."): "/a/b"
- * // Paths are not URLs
+ * ```
+ *
+ * @example Paths are not URLs
+ * ```test
  * ("/a b", "c d.ts"): "/a b/c d.ts"
  * ("/a#b", "c?d%20.ts"): "/a#b/c?d%20.ts"
- * // Backslashes separate directories too
+ * ```
+ *
+ * @example Backslashes separate directories too
+ * ```test
  * ("/a/b", "..\\c\\d.ts"): "/a/c/d.ts"
  * ```
  */
@@ -298,18 +304,30 @@ function attribute(
  * const mts2 = "/w/.testscript-1-0a1b2c3d-job2.mts";
  * ```
  *
+ * @example `deno check`: the error, the source line, the marker and the location
  * ```test
- * // deno check: the error, the source line, the marker and the location
  * ("deno", `TS2322 [ERROR]: Bad.\nconst s: string = 1;\n      ~\n    at file://${job1}:2:7\n\nFound 1 error.\n\nerror: Type checking failed.\n`, [job1, job2]): new Map([[job1, `TS2322 [ERROR]: Bad.\nconst s: string = 1;\n      ~\n    at file://${job1}:2:7`], [job2, ""]])
- * // tsc: the error and the indented lines after it
+ * ```
+ *
+ * @example `tsc`: the error and the indented lines after it
+ * ```test
  * ("node", ".testscript-1-0a1b2c3d-job2.mts(2,7): error TS2322: Bad.\n  Because.\n", [mts1, mts2]): new Map([[mts1, ""], [mts2, ".testscript-1-0a1b2c3d-job2.mts(2,7): error TS2322: Bad.\n  Because."]])
- * // An error in the documented file
+ * ```
+ *
+ * @example An error in the documented file
+ * ```test
  * ("node", "math.ts(1,7): error TS2322: Bad.\n", [mts1]): undefined
  * ("deno", "TS2322 [ERROR]: Bad.\nconst a = 1;\n    at file:///w/math.ts:1:7\n", [job1]): undefined
- * // Not a type error
+ * ```
+ *
+ * @example Not a type error
+ * ```test
  * ("deno", 'error: Module not found "file:///w/x.ts".\n', [job1]): undefined
  * ("node", "error TS5083: Cannot read file '/w/tsconfig.json'.\n", [mts1]): undefined
- * // Failed without saying why
+ * ```
+ *
+ * @example Failed without saying why
+ * ```test
  * ("deno", "", [job1]): undefined
  * ```
  */

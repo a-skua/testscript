@@ -89,7 +89,8 @@
  *   too.
  * - **`test` cases are the specification**: the ordinary inputs, the edges
  *   (empty, zero, negative, the largest, Unicode, …) and the inputs that are
- *   rejected (`throws`). `//` comments group them and say why they matter.
+ *   rejected (`throws`). `@example` tags group them and say in their titles
+ *   why they matter.
  * - **The examples cover the change.** A bug fix adds the case that failed
  *   before it. A new option has a case with it and one without it.
  * - **Related declarations are linked** with &#123;@link name}, so that a
@@ -104,14 +105,20 @@
  * Unlike `Number`, it rejects what is not a port instead of returning `NaN`
  * or a fraction, so that a wrong setting fails at startup.
  *
+ * @example Ordinary ports
  * ```test
- * // Ordinary ports
  * ("80"): 80
  * ("8080"): 8080
- * // The smallest and the largest
+ * ```
+ *
+ * @example The smallest and the largest
+ * ```test
  * ("1"): 1
  * ("65535"): 65535
- * // Not a port
+ * ```
+ *
+ * @example Not a port
+ * ```test
  * ("0"): throws
  * ("65536"): throws
  * ("80.5"): throws
@@ -194,7 +201,6 @@
  * Each line is `(arguments): expected`. Both sides are any expressions:
  *
  * ```test ignore
- * // Lines starting with // are comments.
  * (1, 2): 3
  * ([1, 2]): { sum: 3 }
  * ("not a number"): throws
@@ -217,6 +223,10 @@
  *   use a `ts` block for it.
  * - A line that is not a valid case fails the block, but the other cases
  *   still run.
+ * - A test block has no comments: a line starting with `//` is not a valid
+ *   case. Say why cases matter in the title of an `@example` tag instead, with
+ *   a test block of its own under it, so that the report and JSR show it as
+ *   a heading, as in the example of "Writing for review".
  * - A type error fails the block, but the cases still run, so that the report
  *   shows each result.
  * - Write each case on one line. The HTML report breaks long calls and

@@ -153,21 +153,28 @@ for (const runtime of runtimes) {
       const s = report.summary;
       assertEquals(
         [s.passed, s.failed, s.casesPassed, s.casesFailed],
-        [0, 7, 5, 5],
+        [1, 10, 7, 6],
       );
       assertEquals(
         report.failures.map((f) => [f.line, f.symbol]),
         [
           [17, "double"],
-          [30, "parsePositive"],
-          [51, "userName"],
-          [58, "userName"],
-          [74, "yen"],
-          [81, "yen"],
-          [88, "yen"],
+          [35, "parsePositive"],
+          [40, "parsePositive"],
+          [45, "parsePositive"],
+          [51, "parsePositive"],
+          [67, "userName"],
+          [74, "userName"],
+          [90, "yen"],
+          [97, "yen"],
+          [104, "yen"],
         ],
       );
       assertEquals(report.failures[0].message, "double(3): expected 6, got 7");
+      assertStringIncludes(
+        report.failures[4].message,
+        "a test block has no comments: write `@example <comment>` above a test block of its own",
+      );
     },
   });
 

@@ -8,7 +8,9 @@
 // equal to expected". Both sides are JavaScript/TypeScript expressions, so
 // anything from 1 to { a: [1, 2] } or new Map([[1, "a"]]) works. The special
 // right-hand side `throws` expects the call to throw (or reject).
-// Lines starting with // are comments.
+// A line starting with // is an error, not a comment: what it would say
+// belongs to an @example tag above a test block of its own, where the report
+// and JSR show it as a title.
 package testblock
 
 import (
@@ -43,13 +45,20 @@ func (e Error) Error() string {
 	return fmt.Sprintf("line %d: %s: %s", e.Line+1, e.Message, e.Source)
 }
 
+// commentError is the message of a line starting with //.
+const commentError = "a test block has no comments: write `@example <comment>` above a test block of its own"
+
 // Parse parses every line of a test block.
 func Parse(body string) ([]Case, []Error) {
 	var cases []Case
 	var errs []Error
 	for i, l := range strings.Split(body, "\n") {
 		t := strings.TrimSpace(l)
-		if t == "" || strings.HasPrefix(t, "//") {
+		if t == "" {
+			continue
+		}
+		if strings.HasPrefix(t, "//") {
+			errs = append(errs, Error{Line: i, Source: t, Message: commentError})
 			continue
 		}
 		c, err := parseLine(t)

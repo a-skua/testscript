@@ -30,7 +30,7 @@ func TestParse(t *testing.T) {
 			t.Errorf("case %d = %#v, want %#v", i, cases[i], want[i])
 		}
 	}
-	wantErrLines := []int{6, 7, 8, 9}
+	wantErrLines := []int{1, 6, 7, 8, 9}
 	if len(errs) != len(wantErrLines) {
 		t.Fatalf("errs = %#v", errs)
 	}
@@ -59,5 +59,12 @@ func TestParseArguments(t *testing.T) {
 		if cases, errs := Parse(line); len(errs) != 1 {
 			t.Errorf("Parse(%q) = %+v, %v, want an error", line, cases, errs)
 		}
+	}
+}
+
+func TestParseComments(t *testing.T) {
+	cases, errs := Parse("  // why\n(1): 2\n(1): 2 // a comment of the expected value")
+	if len(cases) != 2 || len(errs) != 1 || errs[0].Line != 0 || errs[0].Source != "// why" || errs[0].Message != commentError {
+		t.Errorf("Parse() = %+v, %+v", cases, errs)
 	}
 }

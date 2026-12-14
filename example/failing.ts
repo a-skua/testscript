@@ -28,12 +28,28 @@ export function double(n: number): number {
  *
  * ```test
  * ("42"): 42
- * // throws, but a number is expected
+ * ```
+ *
+ * @example Throws, but a number is expected
+ * ```test
  * ("-1"): -1
- * // returns, but an error is expected
+ * ```
+ *
+ * @example Returns, but an error is expected
+ * ```test
  * ("1.5"): throws
- * // not a valid line: the other cases still run
+ * ```
+ *
+ * @example A line that is not a case fails the block, but the other cases still run
+ * ```test
+ * ("7"): 7
  * ("7" 42
+ * ```
+ *
+ * @example A comment is not a case either: it goes in the title of an `@example`, as here
+ * ```test
+ * // why this case matters
+ * ("8"): 8
  * ```
  */
 export function parsePositive(s: string): number {
