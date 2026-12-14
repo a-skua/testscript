@@ -22,6 +22,47 @@ function bytesOf(v: object): Uint8Array | undefined {
   return undefined;
 }
 
+// The toString functions of the runtime's classes, collected before the
+// program runs. Not all of them are native code: Node.js writes Buffer's in
+// JavaScript. Only the classes with a capital name are read, as reading some
+// other globals has side effects, such as a warning for localStorage.
+const builtins = new Set<unknown>();
+function collect(scope: object, depth: number): void {
+  for (const name of Object.getOwnPropertyNames(scope)) {
+    if (!/^[A-Z]/.test(name)) continue;
+    let v: unknown;
+    try {
+      v = (scope as Record<string, unknown>)[name];
+    } catch {
+      continue;
+    }
+    if (typeof v === "function") {
+      for (let p = v.prototype; p; p = Object.getPrototypeOf(p)) {
+        const d = Object.getOwnPropertyDescriptor(p, "toString");
+        if (d && typeof d.value === "function") builtins.add(d.value);
+      }
+    } else if (typeof v === "object" && v !== null && depth > 0) {
+      // Namespaces such as Intl and Temporal.
+      collect(v, depth - 1);
+    }
+  }
+}
+collect(globalThis, 1);
+
+// The string of an object whose toString is its own rather than a built-in
+// one, such as that of a class of the program.
+function ownString(v: unknown): string | undefined {
+  if (typeof v !== "object" || v === null) return undefined;
+  const f = (v as { toString?: unknown }).toString;
+  if (
+    typeof f !== "function" || builtins.has(f) ||
+    /\{\s*\[native code\]\s*\}\s*$/.test(Function.prototype.toString.call(f))
+  ) {
+    return undefined;
+  }
+  return String(f.call(v));
+}
+
 // Whether each entry of a equals a different entry of b, in any order.
 function equalEntries(a: unknown[], b: unknown[], seen: Map<object, object>): boolean {
   const rest = [...b];
@@ -39,6 +80,12 @@ function equal(a: unknown, b: unknown, seen = new Map<object, object>()): boolea
   if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
   if (seen.get(a) === b) return true;
   seen.set(a, b);
+  // Objects with their own toString are compared by it, as those that keep
+  // their content in private fields must be.
+  // Either may have it: an own property, such as of an object literal, is
+  // not on the prototype.
+  const sa = ownString(a), sb = ownString(b);
+  if (sa !== undefined || sb !== undefined) return sa === sb;
   if (a instanceof Date) return a.getTime() === (b as Date).getTime();
   if (a instanceof RegExp) return String(a) === String(b);
   if (a instanceof Number || a instanceof String || a instanceof Boolean) return Object.is(a.valueOf(), b.valueOf());
@@ -76,6 +123,12 @@ function withoutFrames(s: string): string {
 }
 
 function show(v: unknown): string {
+  try {
+    const s = ownString(v);
+    if (s !== undefined) return s;
+  } catch {
+    // Shown as the runtime shows it.
+  }
   return withoutFrames(inspect(v, host.Deno
     ? { depth: 8, colors: false, strAbbreviateSize: 1000, iterableLimit: 200 }
     : { depth: 8, colors: false, maxStringLength: 1000, maxArrayLength: 200 }));

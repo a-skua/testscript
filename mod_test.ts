@@ -440,6 +440,58 @@ for (const runtime of runtimes) {
     });
   });
 
+  Deno.test(`objects with their own toString are compared by it (${runtime})`, async () => {
+    const pretest =
+      "class P { #v: number; constructor(v: number) { this.#v = v; } toString() { return `P(${this.#v})`; } }";
+    const cases = [
+      // Equal: the same string.
+      "(new P(1)): new P(1)",
+      '({ a: 1, toString: () => "x" }): { a: 2, toString: () => "x" }',
+      "([new P(1)]): [new P(1)]",
+      // Different: private fields that structure alone does not see.
+      "(new P(1)): new P(2)",
+      "([new P(1)]): [new P(2)]",
+      // A built-in toString does not count.
+      "([1, 2]): [1, 2, 3]",
+      "(new Date(0)): new Date(1)",
+      // Node.js writes Buffer's toString in JavaScript, but it is built in.
+      "(Buffer.from([0xff])): Buffer.from([0xfe])",
+      // Either side may have its own toString.
+      '(new Date(0)): Object.assign(new Date(0), { toString: () => "x" })',
+      '(Object.assign(new Date(0), { toString: () => "x" })): new Date(0)',
+      // Equal again.
+      "(Buffer.from([0xff])): Buffer.from([0xff])",
+    ];
+    await withFiles({
+      "m.ts": `/**\n * \`\`\`ts pretest\n * ${pretest}\n * \`\`\`\n *\n` +
+        documented("test", cases.join("\n"), ID).slice("/**\n".length),
+    }, async (cwd) => {
+      // Buffer needs types that a project without @types/node does not have.
+      const report = await testscript({
+        ...options,
+        cwd,
+        format: "json",
+        check: false,
+      });
+      const got = JSON.parse(report.content).files[0].blocks
+        .find((b: { lang: string }) => b.lang === "test").cases
+        .map((c: { status: string; actual: string }) => [c.status, c.actual]);
+      assertEquals(got, [
+        ["pass", "P(1)"],
+        ["pass", "x"],
+        ["pass", got[2][1]], // inside an array, shown as the runtime shows it
+        ["fail", "P(1)"],
+        ["fail", got[4][1]],
+        ["fail", got[5][1]],
+        ["fail", got[6][1]],
+        ["fail", got[7][1]],
+        ["fail", got[8][1]],
+        ["fail", "x"],
+        ["pass", got[10][1]],
+      ]);
+    });
+  });
+
   Deno.test(`results follow unfinished output (${runtime})`, async () => {
     await withFiles({
       "m.js": 'import process from "node:process";\n' + documented(

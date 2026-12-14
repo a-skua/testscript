@@ -142,6 +142,53 @@ export class Vec {
 }
 
 /**
+ * A fraction in lowest terms. Its numerator and denominator are private, so
+ * the cases compare fractions, and the report shows them, by `toString`.
+ */
+export class Fraction {
+  #n: number;
+  #d: number;
+
+  private constructor(n: number, d: number) {
+    this.#n = n;
+    this.#d = d;
+  }
+
+  /**
+   * Makes the fraction `n/d`, reduced.
+   *
+   * ```test
+   * (2, 4): Fraction.of(1, 2)
+   * (3, -6): Fraction.of(-1, 2)
+   * (1, 0): throws
+   * ```
+   */
+  static of(n: number, d: number): Fraction {
+    if (d === 0) throw new RangeError("division by zero");
+    const gcd = (a: number, b: number): number => b === 0 ? a : gcd(b, a % b);
+    const g = gcd(Math.abs(n), Math.abs(d)) * Math.sign(d);
+    return new Fraction(n / g, d / g);
+  }
+
+  /**
+   * Adds two fractions.
+   *
+   * ```test
+   * (Fraction.of(1, 2), Fraction.of(1, 3)): Fraction.of(5, 6)
+   * (Fraction.of(1, 2), Fraction.of(1, 2)): Fraction.of(1, 1)
+   * ```
+   */
+  static add(a: Fraction, b: Fraction): Fraction {
+    return Fraction.of(a.#n * b.#d + b.#n * a.#d, a.#d * b.#d);
+  }
+
+  /** `n/d`, such as `1/2`. */
+  toString(): string {
+    return `${this.#n}/${this.#d}`;
+  }
+}
+
+/**
  * Finds the smallest box around some points.
  *
  * A `pretest` block prepares values for the cases, or imports them from other

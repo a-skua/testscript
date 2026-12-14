@@ -207,6 +207,10 @@
  *   `NaN` are compared by content. Map keys and Set elements that are objects
  *   are compared by structure too. Private fields such as `#x` cannot be read
  *   from outside, so they are not compared.
+ * - An object with a `toString` of its own, not a built-in one, such as an
+ *   instance of a class that defines `toString`, is compared by what
+ *   `toString` returns instead, and the report shows that as its result. This
+ *   compares the objects that keep their content in private fields.
  * - The function must be an exported function, an exported variable holding
  *   a function, or a static method of an exported class. Anything else, such
  *   as an instance method or a function that is not exported, is an error:
