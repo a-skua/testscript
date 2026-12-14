@@ -454,12 +454,25 @@ for (const runtime of runtimes) {
       // A built-in toString does not count.
       "([1, 2]): [1, 2, 3]",
       "(new Date(0)): new Date(1)",
+      // Node.js writes Buffer's toString in JavaScript, but it is built in.
+      "(Buffer.from([0xff])): Buffer.from([0xfe])",
+      // Either side may have its own toString.
+      '(new Date(0)): Object.assign(new Date(0), { toString: () => "x" })',
+      '(Object.assign(new Date(0), { toString: () => "x" })): new Date(0)',
+      // Equal again.
+      "(Buffer.from([0xff])): Buffer.from([0xff])",
     ];
     await withFiles({
       "m.ts": `/**\n * \`\`\`ts pretest\n * ${pretest}\n * \`\`\`\n *\n` +
         documented("test", cases.join("\n"), ID).slice("/**\n".length),
     }, async (cwd) => {
-      const report = await testscript({ ...options, cwd, format: "json" });
+      // Buffer needs types that a project without @types/node does not have.
+      const report = await testscript({
+        ...options,
+        cwd,
+        format: "json",
+        check: false,
+      });
       const got = JSON.parse(report.content).files[0].blocks
         .find((b: { lang: string }) => b.lang === "test").cases
         .map((c: { status: string; actual: string }) => [c.status, c.actual]);
@@ -471,6 +484,10 @@ for (const runtime of runtimes) {
         ["fail", got[4][1]],
         ["fail", got[5][1]],
         ["fail", got[6][1]],
+        ["fail", got[7][1]],
+        ["fail", got[8][1]],
+        ["fail", "x"],
+        ["pass", got[10][1]],
       ]);
     });
   });
