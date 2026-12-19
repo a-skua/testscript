@@ -3,9 +3,11 @@
 // Each non-blank line has the form
 //
 //	(arguments): expected
+//	name(arguments): expected
 //
-// meaning "calling the documented function with arguments returns a value
-// equal to expected". Both sides are JavaScript/TypeScript expressions, so
+// meaning "calling the documented function, or the export called name, with
+// arguments returns a value equal to expected". A name may be a dotted path,
+// such as Point.origin, but no other expression. Both sides are JavaScript/TypeScript expressions, so
 // anything from 1 to { a: [1, 2] } or new Map([[1, "a"]]) works. The special
 // right-hand side `throws` expects the call to throw (or reject).
 // A line starting with // is an error, not a comment: what it would say
@@ -16,6 +18,7 @@ package testblock
 import (
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/a-skua/testscript/internal/extract"
 )
@@ -26,6 +29,9 @@ type Case struct {
 	Line int `json:"line"`
 	// Source is the line as written.
 	Source string `json:"source"`
+	// Name is the name or dotted path before the arguments, e.g. "add" or
+	// "Point.origin". Empty when the case calls the documented function.
+	Name string `json:"name,omitempty"`
 	// Args is the text between the outer parentheses.
 	Args string `json:"args"`
 	// Expected is the expression after the colon.
@@ -73,8 +79,11 @@ func Parse(body string) ([]Case, []Error) {
 }
 
 func parseLine(t string) (Case, string) {
-	if !strings.HasPrefix(t, "(") {
-		return Case{}, "expected `(arguments): expected`"
+	source := t
+	name := t[:max(strings.IndexByte(t, '('), 0)]
+	t = t[len(name):]
+	if !strings.HasPrefix(t, "(") || name != "" && !isPath(name) {
+		return Case{}, "expected `(arguments): expected` or `name(arguments): expected`"
 	}
 	end := extract.ArgumentsEnd(t)
 	if end < 0 {
@@ -93,11 +102,28 @@ func parseLine(t string) (Case, string) {
 		return Case{}, "missing the expected value after `:`"
 	}
 	return Case{
-		Source:   t,
+		Source:   source,
+		Name:     name,
 		Args:     strings.TrimSpace(t[1:end]),
 		Expected: expected,
 		Throws:   expected == "throws",
 	}, ""
+}
+
+// isPath reports whether s is an identifier or several joined by dots.
+func isPath(s string) bool {
+	for _, id := range strings.Split(s, ".") {
+		if id == "" {
+			return false
+		}
+		for i, r := range id {
+			start := r == '$' || r == '_' || unicode.IsLetter(r) || unicode.Is(unicode.Nl, r)
+			if !start && (i == 0 || !unicode.In(r, unicode.Mn, unicode.Mc, unicode.Nd, unicode.Pc)) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // matchParen returns the index of the parenthesis closing t[0], skipping

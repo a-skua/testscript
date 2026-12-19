@@ -22,7 +22,7 @@ Host (Deno / Node.js)                       Core (Go → Wasm)
 cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で plan / render を公開
   ファイル収集・読み込み ──plan(inputs)──▶   internal/extract    typescript-go のパーサで AST 解析
                                              internal/jsdoc      JSDoc → 説明 / タグ / コードブロック
-  ジョブを実行 (src/run.ts) ◀──jobs──        internal/testblock  `(args): expected` のパース
+  ジョブを実行 (src/run.ts) ◀──jobs──        internal/testblock  `[name](args): expected` のパース
                                              internal/plan       実行用プログラム生成・行番号マップ
   結果を収集 ──render(plan, results)──▶      internal/report     HTML / JSON / Markdown 生成
                                              internal/diff       unified diff の変更行
@@ -97,6 +97,11 @@ Core が返すジョブ（`Job`）:
   する。同じファイルに置くと、対象モジュールの export や `pretest` の宣言（`Record`
   や `Map` など）が harness の使うグローバルを隠してしまうため。
 - `cases` ジョブは `\x00testscript:result:` に続けて、結果を 1 行の JSON で出力する。
+- `test` ブロックの `name(args): expected` は、名前が named export
+  （またはそれで始まるドットつきのパス）かを Core が構文だけで確かめる。メンバーの
+  有無や関数かどうかは型チェックと実行に任せる。どの JSDoc
+  でも、対象以外の export を呼べる（2026-12-19 決定。クラスや `@module`
+  には呼ぶ対象がなく、関数だけ制限すると規則が増えるため）。
 - 生成プログラムは Deno と Node.js の両方で動くように作る。
 
 ## 4. 実行

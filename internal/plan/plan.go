@@ -7,7 +7,9 @@ import (
 	_ "embed"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/a-skua/testscript/internal/extract"
@@ -79,7 +81,8 @@ type Block struct {
 	Job string `json:"job,omitempty"`
 	// Skip explains why a runnable-looking block is not run.
 	Skip string `json:"skip,omitempty"`
-	// Target is what a test block calls, e.g. "add".
+	// Target is what the cases of a test block without a name call, e.g.
+	// "add". Empty when there is no such function.
 	Target string `json:"target,omitempty"`
 	// Cases are the parsed lines of a test block.
 	Cases []testblock.Case `json:"cases,omitempty"`
@@ -210,14 +213,14 @@ func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block, pre setu
 
 	if blk.Lang == "test" {
 		blk.Cases, blk.CaseErrors = testblock.Parse(blk.Text)
+		noTarget := targetError(sym)
+		if noTarget != "" && len(blk.Cases) > 0 && !hasNamed(blk.Cases) {
+			blk.Error = noTarget
+			return
+		}
+		blk.Cases, blk.CaseErrors = checkTargets(m, noTarget, blk.Cases, blk.CaseErrors)
 		blk.Cases, blk.CaseErrors = checkSyntax(job.Dir, blk.Cases, blk.CaseErrors)
 		switch {
-		case sym == nil:
-			blk.Error = "a test block must document a function"
-			return
-		case sym.Call == "":
-			blk.Error = sym.CallError
-			return
 		case len(blk.Cases) == 0:
 			if len(blk.CaseErrors) == 0 {
 				blk.Error = "the test block has no cases"
@@ -227,7 +230,9 @@ func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block, pre setu
 			blk.Error = pre.err
 			return
 		}
-		blk.Target = sym.Name
+		if noTarget == "" {
+			blk.Target = sym.Name
+		}
 		job.Kind = "cases"
 		job.Code, job.Lines = casesProgram(m, sym, blk.Cases, blk.SourceLine, pre)
 	} else {
@@ -240,6 +245,63 @@ func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block, pre setu
 	}
 	blk.Job = job.ID
 	p.Jobs = append(p.Jobs, job)
+}
+
+// targetError explains why a case without a name has no function to call, or
+// is "" when it has one. sym is nil in a module comment.
+func targetError(sym *extract.Symbol) string {
+	switch {
+	case sym == nil:
+		return "a test block in a module comment must name what it calls, as in `add(1, 2): 3`"
+	case sym.Call == "":
+		return sym.CallError
+	}
+	return ""
+}
+
+func hasNamed(cases []testblock.Case) bool {
+	for _, c := range cases {
+		if c.Name != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// checkTargets moves the cases that have nothing to call to the errors: those
+// without a name when noTarget says why there is no documented function, and
+// those whose name is no export.
+func checkTargets(m *extract.Module, noTarget string, cases []testblock.Case, errs []testblock.Error) ([]testblock.Case, []testblock.Error) {
+	var ok []testblock.Case
+	for _, c := range cases {
+		msg := noTarget
+		if c.Name != "" {
+			msg = exportError(m, c.Name)
+		}
+		if msg != "" {
+			errs = append(errs, testblock.Error{Line: c.Line, Source: c.Source, Message: msg})
+			continue
+		}
+		ok = append(ok, c)
+	}
+	return ok, errs
+}
+
+// exportError explains why a case cannot call the dotted path name, or is ""
+// when it can. Only the export is checked here: whether it has the members,
+// and whether they are functions, is up to the type checker and the run.
+func exportError(m *extract.Module, name string) string {
+	root, _, _ := strings.Cut(name, ".")
+	for _, e := range m.Exports {
+		if e.Name != root {
+			continue
+		}
+		if e.Type {
+			return root + " is only a type, so a test block cannot call it"
+		}
+		return ""
+	}
+	return root + " is not a named export of " + path.Base(m.Path)
 }
 
 // checkSyntax moves the cases whose arguments or expected value do not
@@ -319,13 +381,32 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 		}
 	}
 	var extra []string
-	call := sym.Call
-	if sym.CallDefault {
-		extra = append(extra, "default as "+extract.DefaultImportName)
-	} else if name, _, _ := strings.Cut(call, "."); pre.declared[name] != 0 {
-		// The cases see the pretest block's name, but call the function.
-		extra = append(extra, name+" as "+targetImportName)
-		call = targetImportName + strings.TrimPrefix(sym.Call, name)
+	hidden := map[string]string{} // export -> local name
+	calls := make([]string, len(cases))
+	for i, c := range cases {
+		call := c.Name
+		if call == "" {
+			call = sym.Call
+			if sym.CallDefault {
+				if spec := "default as " + call; !slices.Contains(extra, spec) {
+					extra = append(extra, spec)
+				}
+				calls[i] = call
+				continue
+			}
+		}
+		if name, _, _ := strings.Cut(call, "."); pre.declared[name] != 0 {
+			// The cases see the pretest block's name, but call the export.
+			if hidden[name] == "" {
+				hidden[name] = targetImportName
+				if n := len(hidden); n > 1 {
+					hidden[name] += strconv.Itoa(n)
+				}
+				extra = append(extra, name+" as "+hidden[name])
+			}
+			call = hidden[name] + strings.TrimPrefix(call, name)
+		}
+		calls[i] = call
 	}
 	declared := map[string]bool{}
 	for name := range pre.declared {
@@ -341,14 +422,14 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 	}
 	emit(pre.markUsed(), 0)
 	emit("await __testscript_run([\n", 0)
-	for _, c := range cases {
+	for i, c := range cases {
 		expected := "undefined"
 		if !c.Throws {
 			// The newline keeps a trailing // comment from eating the ")".
 			expected = "(" + c.Expected + "\n)"
 		}
 		emit(fmt.Sprintf("  { line: %d, throws: %t, run: () => %s(%s\n), expected: () => %s },\n",
-			c.Line, c.Throws, call, c.Args, expected), sourceLine+c.Line)
+			c.Line, c.Throws, calls[i], c.Args, expected), sourceLine+c.Line)
 	}
 	emit("]);\n", 0)
 	return b.String(), lines

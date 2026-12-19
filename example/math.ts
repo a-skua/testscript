@@ -4,6 +4,15 @@
  * Every `ts`, `js` and `test` code block below runs when you run testscript,
  * and the results show up next to them in `test.html`.
  *
+ * A module has no function of its own to call, so the cases here name one:
+ *
+ * ```test
+ * add(1, 2): 3
+ * factorize(12): [2, 2, 3]
+ * Vec.add(new Vec(1, 2), Vec.zero()): new Vec(1, 2)
+ * divide(1, 0): throws
+ * ```
+ *
  * @module
  */
 
