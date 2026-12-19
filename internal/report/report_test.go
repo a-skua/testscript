@@ -300,3 +300,28 @@ func TestRenderFilters(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleUsage(t *testing.T) {
+	const decl = "export function add(a: number, b: number) { return a + b; }\n"
+	p := plan.Build([]plan.Input{
+		{Path: "/w/m.ts", Text: "/**\n * ```test\n * add(1, 2): 3\n * add(2, 2): 5\n * ```\n * @module\n */\n" + decl},
+		{Path: "/w/plain.ts", Text: "/**\n * ```test ignore\n * add(1, 2): 3\n * ```\n * @module\n */\n" + decl},
+	})
+	results := []Result{{ID: "job1", Code: 1, Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"},{"line":1,"pass":false,"actual":"4"}]` + "\n"}}
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Failure{File: "m.ts", Line: 3, Symbol: "(module)", Message: "add(2, 2): expected 5, got 4"}); len(out.Failures) != 1 || out.Failures[0] != want {
+		t.Errorf("failures = %+v, want %+v", out.Failures, want)
+	}
+	for _, s := range []string{
+		`<a href="#mod-m-ts-0">Module usage</a>`,
+		`<div class="doc module item fail" id="mod-m-ts-0">` + "\n<h3>Module usage ",
+		`<div class="doc module item ignored">`, // no test ran: no title
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+}

@@ -9,8 +9,8 @@ import (
 	"github.com/a-skua/testscript/internal/jsdoc"
 )
 
-// targetImportName is the local name of the documented function when a
-// pretest block declares its name.
+// targetImportName is the local name of an export the cases call when a
+// pretest block declares its name. A number follows it for the second one on.
 const targetImportName = "__testscript_target"
 
 // setup is the code of the pretest blocks that apply to a test block.

@@ -156,10 +156,11 @@ func writePage(p pageView) string {
 		w.raw(`<li class="file`, changedClass(f.Changed), f.hasClass(), `"><a href="#`, w.attr(f.Anchor), `">`)
 		w.text(f.Path)
 		w.raw("</a></li>\n")
+		if f.UsageAnchor != "" {
+			w.navItem(usageTitle, f.UsageAnchor, f.DocStatus, f.Doc.Changed)
+		}
 		for _, s := range f.Symbols {
-			w.raw(`<li class="sym`, itemClass(s.Status, s.Changed), `"><span class="dot `, s.Status, `" title="`, statusLabel(s.Status), `"></span><a href="#`, w.attr(s.Anchor), `">`)
-			w.text(s.Name)
-			w.raw("</a></li>\n")
+			w.navItem(s.Name, s.Anchor, s.Status, s.Changed)
 		}
 	}
 	w.raw("</ul>\n</nav>\n<main>\n")
@@ -211,6 +212,16 @@ func writePage(p pageView) string {
 	return w.String()
 }
 
+// usageTitle is the title of a module comment with test blocks.
+const usageTitle = "Module usage"
+
+// navItem writes the link to an item of a file.
+func (w *writer) navItem(name, anchor, status string, changed bool) {
+	w.raw(`<li class="sym`, itemClass(status, changed), `"><span class="dot `, status, `" title="`, statusLabel(status), `"></span><a href="#`, w.attr(anchor), `">`)
+	w.text(name)
+	w.raw("</a></li>\n")
+}
+
 func (w *writer) file(f fileView) {
 	w.raw(`<section class="file`, f.hasClass(), `" id="`, w.attr(f.Anchor), `">`, "\n<h2>")
 	w.text(f.Path)
@@ -224,7 +235,15 @@ func (w *writer) file(f fileView) {
 		w.raw("</div>\n")
 	}
 	if f.Doc != nil {
-		w.raw(`<div class="doc module`, itemClass(f.DocStatus, f.Doc.Changed), `">`)
+		w.raw(`<div class="doc module`, itemClass(f.DocStatus, f.Doc.Changed), `"`)
+		if f.UsageAnchor != "" {
+			w.raw(` id="`, w.attr(f.UsageAnchor), `">`, "\n<h3>", usageTitle, " ")
+			w.badge(f.DocStatus)
+			w.changed(f.Doc.Changed)
+			w.raw("</h3>\n")
+		} else {
+			w.raw(">")
+		}
 		w.doc(*f.Doc)
 		w.raw("</div>\n")
 	}

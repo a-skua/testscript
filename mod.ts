@@ -175,7 +175,7 @@
  * | ------------------------- | --------------------------------- | -------------------------------------- |
  * | `ts`, `typescript`, `tsx` | The block, after type checking it | It exits normally                      |
  * | `js`, `javascript`, `jsx` | The block                         | It exits normally                      |
- * | `test`                    | One call of the function per line | Every result equals the expected value |
+ * | `test`                    | One call of a function per line   | Every result equals the expected value |
  *
  * - Each block is a program of its own and runs in a process of its own. The
  *   program is written next to the documented file, as a hidden
@@ -198,7 +198,8 @@
  *
  * ## `test` blocks
  *
- * Each line is `(arguments): expected`. Both sides are any expressions:
+ * Each line is `(arguments): expected`, a call of the documented function.
+ * Both sides are any expressions:
  *
  * ```test ignore
  * (1, 2): 3
@@ -206,6 +207,22 @@
  * ("not a number"): throws
  * ```
  *
+ * Write a name before the arguments to call an export of the file instead of
+ * the documented function. This is how a `@module` comment, which documents no
+ * function, shows what its module is for, with cases that run:
+ *
+ * ```test ignore
+ * add(1, 2): 3
+ * parse("1+2"): { op: "+", args: [1, 2] }
+ * Point.origin(): { x: 0, y: 0 }
+ * ```
+ *
+ * - A name is that of a named export, or a dotted path that starts with one,
+ *   such as the static method `Point.origin`. It is not any other expression:
+ *   use a `ts` block for those. The default export and names re-exported by
+ *   `export * from` cannot be named.
+ * - Named calls work in every JSDoc comment, and can be mixed with lines that
+ *   start with `(`, which always call the documented function.
  * - A returned promise is awaited first.
  * - `throws` expects the call to throw or reject.
  * - Results are compared by structure, not by identity: the prototypes must
@@ -217,10 +234,10 @@
  *   instance of a class that defines `toString`, is compared by what
  *   `toString` returns instead, and the report shows that as its result. This
  *   compares the objects that keep their content in private fields.
- * - The function must be an exported function, an exported variable holding
- *   a function, or a static method of an exported class. Anything else, such
- *   as an instance method or a function that is not exported, is an error:
- *   use a `ts` block for it.
+ * - The documented function, which lines that start with `(` call, must be an
+ *   exported function, an exported variable holding a function, or a static
+ *   method of an exported class. Anything else, such as an instance method or
+ *   a function that is not exported, is an error: use a `ts` block for it.
  * - A line that is not a valid case fails the block, but the other cases
  *   still run.
  * - A test block has no comments: a line starting with `//` is not a valid
@@ -253,8 +270,9 @@
  *   of those blocks. It does not change `ts` and `js` blocks.
  * - The `@module` comment's `pretest` blocks come first, then the
  *   declaration's, each in the order they are written, then the cases.
- * - In the cases, its names win over the module's exports. The function under
- *   test is still the documented one, even if a `pretest` declares its name.
+ * - In the cases, its names win over the module's exports. The calls are
+ *   still of the documented function and the exports named, even if a
+ *   `pretest` declares their names.
  * - Two `pretest` blocks that declare the same name are an error.
  * - Names it declares may go unused.
  * - It is always type checked as TypeScript, even when marked `js`. `tsx` and
@@ -400,6 +418,9 @@
  *   }]
  * }
  * ```
+ *
+ * In the HTML report, a `@module` comment whose `test` blocks run is titled
+ * "Module usage" and listed with the declarations.
  *
  * The HTML report can be read a part at a time: the filters in the summary
  * show only the declarations and module comments with a label, and the files
