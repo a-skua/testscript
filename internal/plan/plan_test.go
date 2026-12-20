@@ -163,3 +163,65 @@ func TestPretestErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestNamedCalls(t *testing.T) {
+	text := "/**\n" + fenced("test", "add(1, 2): 3\nP.of(1): 1\n(1): 2\nnope(1): 1\nT(1): 1\nadd(1 2): 3") + " * @module\n */\n\n" + // line 3
+		"/**\n" + fenced("test", "(1, 2): 3\nP.of(2): 2") + " */\n" +
+		"export function add(a: number, b: number): number { return a + b; }\n" +
+		"/**\n" + fenced("test", "P.of(3): 3") + " */\n" +
+		"export class P { static of(n: number) { return n; } }\n" +
+		"export interface T {}\n"
+	p := Build([]Input{{Path: "/w/m.ts", Text: text}})
+	if len(p.Jobs) != 3 {
+		t.Fatalf("jobs = %+v", p.Jobs)
+	}
+	for i, want := range [][]string{{"add(1, 2", "P.of(1"}, {"add(1, 2", "P.of(2"}, {"P.of(3"}} {
+		for _, call := range want {
+			if !strings.Contains(p.Jobs[i].Code, "run: () => "+call+"\n)") {
+				t.Errorf("job %d does not call %s):\n%s", i, call, p.Jobs[i].Code)
+			}
+		}
+	}
+	blk := p.Files[0].Doc.Description[0]
+	want := []string{
+		"a test block in a module comment must name what it calls, as in `add(1, 2): 3`",
+		"nope is not a named export of m.ts",
+		"T is only a type, so a test block cannot call it",
+		"", // the syntax error
+	}
+	if blk.Error != "" || len(blk.Cases) != 2 || len(blk.CaseErrors) != len(want) {
+		t.Fatalf("block = %+v", blk)
+	}
+	for i, e := range blk.CaseErrors {
+		if e.Line != i+2 || want[i] != "" && e.Message != want[i] {
+			t.Errorf("error %d = %+v, want %q", i, e, want[i])
+		}
+	}
+}
+
+func TestNoTarget(t *testing.T) {
+	text := "/**\n" + fenced("test", "(1): 1") + " * @module\n */\n/**\n" + fenced("test", "(1): 1") + " */\nexport class C {}\n"
+	f := Build([]Input{{Path: "/w/m.ts", Text: text}}).Files[0]
+	if got := f.Doc.Description[0].Error; !strings.HasPrefix(got, "a test block in a module comment must name") {
+		t.Errorf("module: error = %q", got)
+	}
+	if got := f.Symbols[0].Doc.Description[0].Error; got != "a test block needs a function, but C is a class" {
+		t.Errorf("class: error = %q", got)
+	}
+}
+
+func TestNamedCallsWithPretest(t *testing.T) {
+	text := "/**\n" + fenced("ts pretest", "const f = 1, g = 2;") + fenced("test", "f(f): 1\ng.h(g): 2\nf(g): 2\nk(1): 1\n(1): 1") + " */\n" +
+		"export default function d(n: number) { return n; }\n" +
+		"export const f = d, k = d, g = { h: d };\n"
+	code := Build([]Input{{Path: "/w/m.ts", Text: text}}).Jobs[0].Code
+	for _, want := range []string{
+		`import { k, f as __testscript_target, g as __testscript_target2, default as __testscript_default } from "./m.ts";`,
+		"() => __testscript_target(f\n)", "() => __testscript_target2.h(g\n)", "() => __testscript_target(g\n)",
+		"() => k(1\n)", "() => __testscript_default(1\n)",
+	} {
+		if !strings.Contains(code, want) {
+			t.Errorf("program lacks %s:\n%s", want, code)
+		}
+	}
+}

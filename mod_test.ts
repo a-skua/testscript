@@ -523,8 +523,64 @@ for (const runtime of runtimes) {
           "function g(a: number) { return a + 1; }",
         ) +
         "export { f as renamed };\nexport default g;\n",
+      "class.ts": [
+        "export default class C {",
+        "  /**",
+        "   * ```test",
+        "   * (1): 1",
+        "   * (2): 2",
+        "   * ```",
+        "   */",
+        "  static of(n: number) { return n; }",
+        "}",
+      ].join("\n"),
     }, async (cwd) => {
       assertEquals((await testscript({ ...options, cwd })).failures, []);
+    });
+  });
+
+  Deno.test(`module docs call exports by name (${runtime})`, async () => {
+    await withFiles({
+      "add.ts": "export const add = (a: number, b: number) => a + b;\n",
+      "m.ts": [
+        "/**",
+        " * ```ts pretest",
+        " * const inc = 1;",
+        " * ```",
+        " * ```test",
+        " * inc(inc): 2",
+        " * add(1, 2): 3",
+        " * Counter.from(2): 2",
+        " * Counter.from(-1): throws",
+        " * inc(1): 3",
+        " * nope(1): 1",
+        " * ```",
+        " * @module",
+        " */",
+        'export { add } from "./add.ts";',
+        "export async function inc(n: number) { return await n + 1; }",
+        "export class Counter {",
+        "  static min = 0;",
+        "  static from(n: number) {",
+        "    if (n < this.min) throw new RangeError();",
+        "    return n;",
+        "  }",
+        "}",
+      ].join("\n"),
+    }, async (cwd) => {
+      const report = await testscript({ ...options, cwd, paths: ["m.ts"] });
+      const s = report.summary;
+      assertEquals([s.failed, s.casesPassed, s.casesFailed], [1, 4, 2]);
+      assertEquals(report.failures, [{
+        file: "m.ts",
+        line: 6,
+        symbol: "(module)",
+        message: "inc(1): expected 3, got 2",
+      }]);
+      assertStringIncludes(
+        report.content,
+        "nope is not a named export of m.ts",
+      );
     });
   });
 

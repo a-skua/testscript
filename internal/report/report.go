@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"html"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark"
@@ -141,6 +142,19 @@ type docView struct {
 	Changed bool
 }
 
+// tested reports whether the comment has a test block that is not ignored.
+func (d docView) tested() bool {
+	tested := func(bs []blockView) bool {
+		return slices.ContainsFunc(bs, func(b blockView) bool { return b.IsTest && (b.Status == pass || b.Status == fail) })
+	}
+	for _, tags := range [][]tagView{d.Params, d.Returns, d.Examples, d.Other} {
+		if slices.ContainsFunc(tags, func(t tagView) bool { return tested(t.Blocks) }) {
+			return true
+		}
+	}
+	return tested(d.Description)
+}
+
 type symbolView struct {
 	Anchor    string
 	Name      string
@@ -160,9 +174,12 @@ type fileView struct {
 	Doc    *docView
 	// DocStatus is the status of the examples of the module comment.
 	DocStatus string
-	Status    string
-	Changed   bool
-	Symbols   []symbolView
+	// UsageAnchor is the anchor of the module comment when it has test
+	// blocks that ran: it is then titled "Module usage". Empty otherwise.
+	UsageAnchor string
+	Status      string
+	Changed     bool
+	Symbols     []symbolView
 }
 
 type pageView struct {
@@ -298,6 +315,9 @@ func (r *renderer) file(i int, f plan.File) fileView {
 		d, st := r.doc(*f.Doc, ctx)
 		fv.Doc = &d
 		fv.DocStatus = st
+		if d.tested() {
+			fv.UsageAnchor = anchor("mod", i, path.Base(f.Path))
+		}
 		fv.Status = merge(fv.Status, st)
 	}
 	for j, s := range f.Symbols {
@@ -463,7 +483,11 @@ func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	}
 	failed := len(b.CaseErrors)
 	for _, c := range b.Cases {
-		cv := caseView{Line: c.Line, Call: b.Target + "(" + c.Args + ")", Expected: c.Expected}
+		name := c.Name
+		if name == "" {
+			name = b.Target
+		}
+		cv := caseView{Line: c.Line, Call: name + "(" + c.Args + ")", Expected: c.Expected}
 		cr, ok := byLine[c.Line]
 		switch {
 		case !ok:
