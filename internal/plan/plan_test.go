@@ -257,6 +257,12 @@ func TestMarkdown(t *testing.T) {
 		t.Errorf("errors = %q, want %q", got, want)
 	}
 
+	// Without any name, the errors still have their lines.
+	p = Build([]Input{{Path: "/w/a.md", Text: fence("test", "\n(1): 1\n(2): 2")}})
+	if b := p.Files[0].Doc.Description[0]; b.Error != "" || len(b.CaseErrors) != 2 || b.CaseErrors[0].Line != 1 {
+		t.Errorf("block = %+v", b)
+	}
+
 	// The error in the pretest block explains why add is not known.
 	p = Build([]Input{{Path: "/w/a.MD", Text: fence("ts pretest", "import {") + fence("test", "add(1): 1")}})
 	if b := p.Files[0].Doc.Description[1]; !strings.HasPrefix(b.Error, "pretest block, line 2: ") || len(b.CaseErrors) != 0 {

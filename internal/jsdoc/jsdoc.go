@@ -1,6 +1,6 @@
 // Package jsdoc turns the raw text of a /** ... */ comment into sections
 // (the description and each @tag) made of markdown text and fenced code
-// blocks. It reads Markdown files the same way, as a comment without tags.
+// blocks. It reads Markdown files too, as a comment without tags.
 package jsdoc
 
 import (
@@ -131,13 +131,6 @@ func Parse(raw string) Comment {
 	}
 	flush()
 	return c
-}
-
-// ParseMarkdown parses a Markdown file. What looks like a tag is text, and
-// the lines count from the start of the file.
-func ParseMarkdown(text string) Comment {
-	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
-	return Comment{Description: parseSection(lines, 0)}
 }
 
 func isTagChar(b byte) bool {

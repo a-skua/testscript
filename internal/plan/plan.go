@@ -230,7 +230,7 @@ func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block, pre setu
 	if blk.Lang == "test" {
 		blk.Cases, blk.CaseErrors = testblock.Parse(blk.Text)
 		noTarget := targetError(m, sym)
-		if noTarget != "" && len(blk.Cases) > 0 && !hasNamed(blk.Cases) {
+		if noTarget != "" && !isMarkdown(m.Path) && len(blk.Cases) > 0 && !hasNamed(blk.Cases) {
 			blk.Error = noTarget
 			return
 		}

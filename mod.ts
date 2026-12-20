@@ -313,6 +313,8 @@
  *   file, wherever they are.
  * - `ts` and `js` blocks import what they use themselves.
  * - Relative imports start from the directory of the file.
+ * - Only what Markdown takes for a fenced code block runs, in lists and quotes
+ *   too, but not in HTML comments or in indented code.
  * - JSDoc tags such as `@example` are only text. Put a heading above a `test`
  *   block to say why its cases matter.
  * - The report shows the file as one document. In the results it is called

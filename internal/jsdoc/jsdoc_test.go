@@ -113,3 +113,36 @@ func TestParseMarkdown(t *testing.T) {
 		t.Errorf("ParseMarkdown() = %#v", c)
 	}
 }
+
+func TestParseMarkdownFences(t *testing.T) {
+	type block struct {
+		kind, info, text string
+		line             int
+	}
+	for _, tt := range []struct {
+		name, src string
+		want      []block
+	}{
+		{"HTML comment", "<!--\n```ts\nx\n```\n-->\n", []block{{"text", "", "<!--\n```ts\nx\n```\n-->", 0}}},
+		{"indented code", "a\n\n    ```ts\n    x\n    ```\n", []block{{"text", "", "a\n\n    ```ts\n    x\n    ```", 0}}},
+		{"indented code first", "```sh\ny\n```\n\n    ```ts\n    x\n    ```\n",
+			[]block{{"code", "sh", "y", 1}, {"text", "", "    ```ts\n    x\n    ```", 4}}},
+		{"quote", "> a\n>\n> ```ts\n> x\n>\n>   y\n> ```\n>\n> b\n",
+			[]block{{"text", "", "> a\n>", 0}, {"code", "ts", "x\n\n  y", 3}, {"text", "", ">\n> b", 7}}},
+		{"list", "1.  a\n\n    ```ts\n    x\n    ```\n\n    b\n- ```js\n  y\n  ```\n",
+			[]block{{"text", "", "1.  a", 0}, {"code", "ts", "x", 3}, {"text", "", "b", 6}, {"code", "js", "y", 8}}},
+		{"empty", "```ts\n```\na\n", []block{{"code", "ts", "", 1}, {"text", "", "a", 2}}},
+		{"no language", "```\nx\n```\na\n", []block{{"code", "", "x", 1}, {"text", "", "a", 3}}},
+		{"adjacent", "```ts\nx\n```\n~~~js\ny\n~~~\n", []block{{"code", "ts", "x", 1}, {"code", "js", "y", 4}}},
+		{"not closed", "```ts\nx", []block{{"code", "ts", "x", 1}}},
+		{"blank lines", "```ts\n\nx\n\n```\n", []block{{"code", "ts", "\nx\n", 1}}},
+	} {
+		var got []block
+		for _, b := range ParseMarkdown(tt.src).Description.Blocks {
+			got = append(got, block{b.Kind, b.Info, b.Text, b.Line})
+		}
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: got %#v, want %#v", tt.name, got, tt.want)
+		}
+	}
+}
