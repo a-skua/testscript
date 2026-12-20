@@ -523,6 +523,17 @@ for (const runtime of runtimes) {
           "function g(a: number) { return a + 1; }",
         ) +
         "export { f as renamed };\nexport default g;\n",
+      "class.ts": [
+        "export default class C {",
+        "  /**",
+        "   * ```test",
+        "   * (1): 1",
+        "   * (2): 2",
+        "   * ```",
+        "   */",
+        "  static of(n: number) { return n; }",
+        "}",
+      ].join("\n"),
     }, async (cwd) => {
       assertEquals((await testscript({ ...options, cwd })).failures, []);
     });

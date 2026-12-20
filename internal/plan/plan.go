@@ -388,7 +388,7 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 		if call == "" {
 			call = sym.Call
 			if sym.CallDefault {
-				if spec := "default as " + call; !slices.Contains(extra, spec) {
+				if spec := "default as " + extract.DefaultImportName; !slices.Contains(extra, spec) {
 					extra = append(extra, spec)
 				}
 				calls[i] = call
