@@ -50,10 +50,14 @@ export function add(a: number, b: number): number {
 | `js` / `javascript` (`jsx`) | 実行                                                                                                                                     | 正常終了すること                   |
 | `test`                      | 1 行 1 ケース `(引数): 期待値` で、ドキュメント対象の関数を呼ぶ。`関数名(引数): 期待値` なら export を名前で呼ぶ（`@module` でも使える） | 戻り値が期待値と構造的に等しいこと |
 
+README などの Markdown ファイルも、`testscript src README.md`
+のように名前で渡せばテストできます（ディレクトリからは探しません）。`test`
+ブロックで呼ぶ関数は `ts pretest` ブロックで import します。
+
 `pretest`、`ignore`、比較の規則、ランタイムごとの違い、CLI のオプション、JSON
 出力の形などは [JSR のドキュメント](https://jsr.io/@askua/testscript/doc)
-を見てください。動く例は
-[example/math.ts](example/math.ts)、失敗したときの表示は
+を見てください。動く例は [example/math.ts](example/math.ts) と
+[example/math.md](example/math.md)、失敗したときの表示は
 [example/failing.ts](example/failing.ts) にあります。
 
 ## 開発
@@ -65,7 +69,7 @@ TypeScript 5.0+ の tsc）
 deno task build   # lib/ を生成（下の test / check は自動で先に実行する）
 deno task check   # 公開前のチェック一式（fmt / lint / go / deno / self / publish --dry-run）
 deno task check:self   # testscript 自身の JSDoc の例のレポート (test-self.html)
-deno task test    # example/math.ts のレポート (test.html) を生成
+deno task test    # example/math.ts と math.md のレポート (test.html) を生成
 deno task test:node   # 同じことを Node.js で
 deno task test:failing   # わざと失敗する example/failing.ts のレポート (test-failing.html)
 ```

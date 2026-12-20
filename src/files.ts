@@ -25,7 +25,7 @@ const SKIP_DIR = new Set(["node_modules", "vendor", "coverage"]);
  * ("index.mjs"): true
  * ```
  *
- * @example Other extensions
+ * @example Other extensions. Markdown files may have code that is not meant to run
  * ```test
  * ("index.cts"): false
  * ("README.md"): false

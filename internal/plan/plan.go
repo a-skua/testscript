@@ -36,10 +36,13 @@ type Plan struct {
 
 // File is one documented source file.
 type File struct {
-	Path    string      `json:"path"`
-	Error   string      `json:"error,omitempty"`
-	Doc     *Doc        `json:"doc,omitempty"`
-	Symbols []SymbolDoc `json:"symbols"`
+	Path  string `json:"path"`
+	Error string `json:"error,omitempty"`
+	// Markdown is set for a Markdown file: Doc is the whole file, and there
+	// are no symbols.
+	Markdown bool        `json:"markdown,omitempty"`
+	Doc      *Doc        `json:"doc,omitempty"`
+	Symbols  []SymbolDoc `json:"symbols"`
 }
 
 // SymbolDoc is a documented declaration.
@@ -139,6 +142,13 @@ func Build(inputs []Input) *Plan {
 
 func (p *Plan) file(in Input) File {
 	f := File{Path: in.Path, Symbols: []SymbolDoc{}}
+	if isMarkdown(in.Path) {
+		// A module without exports, whose comment starts on line 1.
+		c := jsdoc.ParseMarkdown(in.Text)
+		d := p.doc(&extract.Module{Path: in.Path}, nil, c, 1, setup{}.with(c, 1))
+		f.Markdown, f.Doc = true, &d
+		return f
+	}
 	m, err := extract.Parse(in.Path, in.Text)
 	if err != nil {
 		f.Error = err.Error()
@@ -167,6 +177,12 @@ func (p *Plan) file(in Input) File {
 		})
 	}
 	return f
+}
+
+// isMarkdown reports whether a file is Markdown, by its name.
+func isMarkdown(file string) bool {
+	ext := strings.ToLower(path.Ext(file))
+	return ext == ".md" || ext == ".markdown"
 }
 
 func (p *Plan) doc(m *extract.Module, sym *extract.Symbol, c jsdoc.Comment, docLine int, pre setup) Doc {
@@ -213,12 +229,12 @@ func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block, pre setu
 
 	if blk.Lang == "test" {
 		blk.Cases, blk.CaseErrors = testblock.Parse(blk.Text)
-		noTarget := targetError(sym)
+		noTarget := targetError(m, sym)
 		if noTarget != "" && len(blk.Cases) > 0 && !hasNamed(blk.Cases) {
 			blk.Error = noTarget
 			return
 		}
-		blk.Cases, blk.CaseErrors = checkTargets(m, noTarget, blk.Cases, blk.CaseErrors)
+		blk.Cases, blk.CaseErrors = checkTargets(m, pre, noTarget, blk.Cases, blk.CaseErrors)
 		blk.Cases, blk.CaseErrors = checkSyntax(job.Dir, blk.Cases, blk.CaseErrors)
 		switch {
 		case len(blk.Cases) == 0:
@@ -248,9 +264,11 @@ func (p *Plan) code(m *extract.Module, sym *extract.Symbol, blk *Block, pre setu
 }
 
 // targetError explains why a case without a name has no function to call, or
-// is "" when it has one. sym is nil in a module comment.
-func targetError(sym *extract.Symbol) string {
+// is "" when it has one. sym is nil in a module comment and in Markdown.
+func targetError(m *extract.Module, sym *extract.Symbol) string {
 	switch {
+	case isMarkdown(m.Path):
+		return "a test block in a Markdown file must name what it calls, as in `add(1, 2): 3`"
 	case sym == nil:
 		return "a test block in a module comment must name what it calls, as in `add(1, 2): 3`"
 	case sym.Call == "":
@@ -270,13 +288,13 @@ func hasNamed(cases []testblock.Case) bool {
 
 // checkTargets moves the cases that have nothing to call to the errors: those
 // without a name when noTarget says why there is no documented function, and
-// those whose name is no export.
-func checkTargets(m *extract.Module, noTarget string, cases []testblock.Case, errs []testblock.Error) ([]testblock.Case, []testblock.Error) {
+// those whose name cannot be called.
+func checkTargets(m *extract.Module, pre setup, noTarget string, cases []testblock.Case, errs []testblock.Error) ([]testblock.Case, []testblock.Error) {
 	var ok []testblock.Case
 	for _, c := range cases {
 		msg := noTarget
 		if c.Name != "" {
-			msg = exportError(m, c.Name)
+			msg = nameError(m, pre, c.Name)
 		}
 		if msg != "" {
 			errs = append(errs, testblock.Error{Line: c.Line, Source: c.Source, Message: msg})
@@ -287,11 +305,20 @@ func checkTargets(m *extract.Module, noTarget string, cases []testblock.Case, er
 	return ok, errs
 }
 
-// exportError explains why a case cannot call the dotted path name, or is ""
-// when it can. Only the export is checked here: whether it has the members,
-// and whether they are functions, is up to the type checker and the run.
-func exportError(m *extract.Module, name string) string {
+// nameError explains why a case cannot call the dotted path name, or is ""
+// when it can: it must start with an export or, in Markdown, with a name of a
+// pretest block. Whether that has the members, and whether they are functions,
+// is up to the type checker and the run.
+func nameError(m *extract.Module, pre setup, name string) string {
 	root, _, _ := strings.Cut(name, ".")
+	if isMarkdown(m.Path) {
+		// With an error in the pretest blocks, not all names are known. That
+		// error is reported instead.
+		if pre.declared[root] != 0 || pre.err != "" {
+			return ""
+		}
+		return root + " is not declared: import it in a `ts pretest` block"
+	}
 	for _, e := range m.Exports {
 		if e.Name != root {
 			continue
@@ -395,7 +422,7 @@ func casesProgram(m *extract.Module, sym *extract.Symbol, cases []testblock.Case
 				continue
 			}
 		}
-		if name, _, _ := strings.Cut(call, "."); pre.declared[name] != 0 {
+		if name, _, _ := strings.Cut(call, "."); pre.declared[name] != 0 && !isMarkdown(m.Path) {
 			// The cases see the pretest block's name, but call the export.
 			if hidden[name] == "" {
 				hidden[name] = targetImportName

@@ -52,7 +52,7 @@ func (e Error) Error() string {
 }
 
 // commentError is the message of a line starting with //.
-const commentError = "a test block has no comments: write `@example <comment>` above a test block of its own"
+const commentError = "a test block has no comments: write `@example <comment>` (in Markdown, a heading) above a test block of its own"
 
 // Parse parses every line of a test block.
 func Parse(body string) ([]Case, []Error) {

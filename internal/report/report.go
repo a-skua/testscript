@@ -15,6 +15,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	gmrenderer "github.com/yuin/goldmark/renderer"
+	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 
 	"github.com/a-skua/testscript/internal/diff"
@@ -170,8 +171,10 @@ type symbolView struct {
 type fileView struct {
 	Anchor string
 	Path   string
-	Error  string
-	Doc    *docView
+	// Markdown is set when Doc is a whole Markdown file.
+	Markdown bool
+	Error    string
+	Doc      *docView
 	// DocStatus is the status of the examples of the module comment.
 	DocStatus string
 	// UsageAnchor is the anchor of the module comment when it has test
@@ -204,9 +207,13 @@ var md = goldmark.New(
 
 // markdown renders markdown text; raw HTML in it is not passed through.
 // {@link} tags link where resolve says, or nowhere when it is nil.
-func markdown(s string, resolve resolver) string {
+// refs are link reference definitions from outside s.
+func markdown(s string, resolve resolver, refs []parser.Reference) string {
 	var buf bytes.Buffer
 	pc := parser.NewContext()
+	for _, ref := range refs {
+		pc.AddReference(ref)
+	}
 	if resolve != nil {
 		pc.Set(resolverKey, resolve)
 	}
@@ -218,7 +225,20 @@ func markdown(s string, resolve resolver) string {
 
 // markdown renders text of the file being rendered.
 func (r *renderer) markdown(s string) string {
-	return markdown(s, r.links.resolve(r.fileIndex))
+	return markdown(s, r.links.resolve(r.fileIndex), r.refs)
+}
+
+// references returns the link reference definitions in a Markdown file, such
+// as "[jsr]: https://jsr.io". The text between two code blocks is rendered on
+// its own, but may use a definition from anywhere in the file.
+func references(d plan.Doc) []parser.Reference {
+	pc := parser.NewContext()
+	for _, b := range d.Description {
+		if b.Kind == "text" {
+			md.Parser().Parse(text.NewReader([]byte(b.Text)), parser.WithContext(pc))
+		}
+	}
+	return pc.References()
 }
 
 type renderer struct {
@@ -234,6 +254,9 @@ type renderer struct {
 	links links
 	// fileIndex is the index of the file being rendered.
 	fileIndex int
+	// refs are the link reference definitions of the file being rendered,
+	// when it is Markdown.
+	refs []parser.Reference
 }
 
 // Render renders the report.
@@ -303,7 +326,8 @@ func (r *renderer) rel(p string) string {
 func (r *renderer) file(i int, f plan.File) fileView {
 	r.lines = r.changes[f.Path]
 	r.fileIndex = i
-	fv := fileView{Anchor: anchor("file", i, path.Base(f.Path)), Path: r.rel(f.Path), Error: f.Error, Changed: r.lines != nil}
+	r.refs = nil
+	fv := fileView{Anchor: anchor("file", i, path.Base(f.Path)), Path: r.rel(f.Path), Markdown: f.Markdown, Error: f.Error, Changed: r.lines != nil}
 	ctx := failCtx{file: fv.Path}
 	if f.Error != "" {
 		r.summary.Failed++
@@ -311,11 +335,14 @@ func (r *renderer) file(i int, f plan.File) fileView {
 		fv.Status = fail
 	}
 	if f.Doc != nil {
-		ctx.symbol = "(module)"
+		ctx.symbol = docSymbol(f.Markdown)
+		if f.Markdown {
+			r.refs = references(*f.Doc)
+		}
 		d, st := r.doc(*f.Doc, ctx)
 		fv.Doc = &d
 		fv.DocStatus = st
-		if d.tested() {
+		if !f.Markdown && d.tested() {
 			fv.UsageAnchor = anchor("mod", i, path.Base(f.Path))
 		}
 		fv.Status = merge(fv.Status, st)
@@ -337,6 +364,15 @@ func (r *renderer) file(i int, f plan.File) fileView {
 		fv.Status = merge(fv.Status, st)
 	}
 	return fv
+}
+
+// docSymbol is what stands for the name of a declaration in the results of a
+// module comment or a Markdown file.
+func docSymbol(markdown bool) string {
+	if markdown {
+		return "(document)"
+	}
+	return "(module)"
 }
 
 type failCtx struct {

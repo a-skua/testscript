@@ -101,3 +101,15 @@ func TestSingleLine(t *testing.T) {
 		t.Errorf("got %#v", c)
 	}
 }
+
+func TestParseMarkdown(t *testing.T) {
+	c := ParseMarkdown("# Title\r\n\r\n@askua is no tag.\r\n\r\n```test\r\nadd(1): 2\r\n```\r\n\r\n````md\r\n```ts\r\nx\r\n```\r\n````\r\n")
+	want := []Block{
+		{Kind: "text", Text: "# Title\n\n@askua is no tag.", Line: 0},
+		{Kind: "code", Text: "add(1): 2", Info: "test", Lang: "test", Attrs: []string{}, Line: 5},
+		{Kind: "code", Text: "```ts\nx\n```", Info: "md", Lang: "md", Attrs: []string{}, Line: 9},
+	}
+	if len(c.Tags) != 0 || !reflect.DeepEqual(c.Description.Blocks, want) {
+		t.Errorf("ParseMarkdown() = %#v", c)
+	}
+}

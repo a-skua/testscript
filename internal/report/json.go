@@ -31,7 +31,7 @@ type jsonFile struct {
 }
 
 type jsonBlock struct {
-	// Symbol is the documented declaration, or "(module)".
+	// Symbol is the documented declaration, "(module)" or "(document)".
 	Symbol string `json:"symbol"`
 	// Line is the 1-based line of the block's first content line.
 	Line       int             `json:"line"`
@@ -79,7 +79,7 @@ func writeJSON(p pageView, fails []Failure) (string, error) {
 	for _, f := range p.Files {
 		jf := jsonFile{Path: f.Path, Status: f.Status, Error: f.Error, Changed: f.Changed, Blocks: []jsonBlock{}}
 		if f.Doc != nil {
-			jf.Blocks = appendDocBlocks(jf.Blocks, "(module)", *f.Doc)
+			jf.Blocks = appendDocBlocks(jf.Blocks, docSymbol(f.Markdown), *f.Doc)
 		}
 		for _, s := range f.Symbols {
 			jf.Blocks = appendDocBlocks(jf.Blocks, s.Name, s.Doc)
