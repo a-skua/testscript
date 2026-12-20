@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -223,5 +224,48 @@ func TestNamedCallsWithPretest(t *testing.T) {
 		if !strings.Contains(code, want) {
 			t.Errorf("program lacks %s:\n%s", want, code)
 		}
+	}
+}
+
+func TestMarkdown(t *testing.T) {
+	fence := func(info, code string) string { return "```" + info + "\n" + code + "\n```\n" }
+	text := fence("test", "add(1, 2): 3\nP.of(1): 1\nnope(1): 1\n(1): 1") + // line 2
+		fence("ts pretest", `import { add, P } from "./m.ts";`) + // line 8
+		fence("ts", "const a = 1;") // line 11
+	p := Build([]Input{{Path: "/w/README.md", Text: text}})
+	f := p.Files[0]
+	if !f.Markdown || f.Error != "" || len(f.Symbols) != 0 || len(p.Jobs) != 2 {
+		t.Fatalf("file = %+v, jobs = %+v", f, p.Jobs)
+	}
+	cases, snippet := p.Jobs[0], p.Jobs[1]
+	if cases.Line != 2 || !strings.HasPrefix(cases.Code, "import { add, P } from \"./m.ts\";\n") || cases.Lines[0] != 8 ||
+		!strings.Contains(cases.Code, "() => add(1, 2\n)") || !strings.Contains(cases.Code, "() => P.of(1\n)") {
+		t.Errorf("cases = %+v", cases)
+	}
+	if snippet.Code != "const a = 1;\n" || snippet.Lines[0] != 11 {
+		t.Errorf("snippet = %+v", snippet)
+	}
+	var got []string
+	for _, e := range f.Doc.Description[0].CaseErrors {
+		got = append(got, e.Message)
+	}
+	want := []string{
+		"nope is not declared: import it in a `ts pretest` block",
+		"a test block in a Markdown file must name what it calls, as in `add(1, 2): 3`",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors = %q, want %q", got, want)
+	}
+
+	// Without any name, the errors still have their lines.
+	p = Build([]Input{{Path: "/w/a.md", Text: fence("test", "\n(1): 1\n(2): 2")}})
+	if b := p.Files[0].Doc.Description[0]; b.Error != "" || len(b.CaseErrors) != 2 || b.CaseErrors[0].Line != 1 {
+		t.Errorf("block = %+v", b)
+	}
+
+	// The error in the pretest block explains why add is not known.
+	p = Build([]Input{{Path: "/w/a.MD", Text: fence("ts pretest", "import {") + fence("test", "add(1): 1")}})
+	if b := p.Files[0].Doc.Description[1]; !strings.HasPrefix(b.Error, "pretest block, line 2: ") || len(b.CaseErrors) != 0 {
+		t.Errorf("block = %+v", b)
 	}
 }

@@ -1,6 +1,6 @@
 // Package jsdoc turns the raw text of a /** ... */ comment into sections
 // (the description and each @tag) made of markdown text and fenced code
-// blocks.
+// blocks. It reads Markdown files too, as a comment without tags.
 package jsdoc
 
 import (

@@ -10,13 +10,13 @@
     "version": "deno eval 'import conf from \"./deno.json\" with { type: \"json\" }; console.log(conf.version);'",
     "build": "deno run -A scripts/build.ts",
     "test": {
-      "command": "deno run -A cli.ts example/math.ts",
+      "command": "deno run -A cli.ts example/math.ts example/math.md",
       "dependencies": [
         "build"
       ]
     },
     "test:node": {
-      "command": "node --disable-warning=ExperimentalWarning cli.ts example/math.ts",
+      "command": "node --disable-warning=ExperimentalWarning cli.ts example/math.ts example/math.md",
       "dependencies": [
         "build"
       ]

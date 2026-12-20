@@ -11,12 +11,13 @@
  * Paths are files or directories, the current directory by default. All of
  * them go into one report.
  *
- * - A file given is documented, whatever its name.
- * - A directory given is searched for `.ts`, `.tsx`, `.mts`, `.js`, `.jsx`
- *   and `.mjs` files, except `*.d.ts`, tests (`*_test.*`, `*.test.*`) and
- *   hidden files, and leaves out hidden directories and `node_modules`,
- *   `vendor` and `coverage`. Within a directory, names are taken in sorted
- *   order.
+ * - A file given is documented, whatever its name. One ending in `.md` or
+ *   `.markdown` is read as Markdown.
+ * - A directory given is searched for `.ts`, `.tsx`, `.mts`, `.js`, `.jsx`,
+ *   `.mjs`, `.md` and `.markdown` files, except `*.d.ts`, tests
+ *   (`*_test.ts`, `*.test.js`, ...) and hidden files, and leaves out hidden
+ *   directories and `node_modules`, `vendor` and `coverage`. Within a
+ *   directory, names are taken in sorted order.
  *
  * | Option                 | Meaning                                                                        |
  * | ---------------------- | ------------------------------------------------------------------------------ |

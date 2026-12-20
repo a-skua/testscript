@@ -160,7 +160,8 @@
  *
  * ## What is documented
  *
- * All the files given go into one report. In each file:
+ * All the files given go into one report. In each file (for Markdown, see
+ * "Markdown files" below):
  *
  * - The JSDoc comment with `@module`, at the top, documents the module. It is
  *   shown as `(module)`.
@@ -286,6 +287,39 @@
  * - The report shows it, but does not count it and the JSON report leaves it
  *   out, unless it fails or is ignored.
  *
+ * ## Markdown files
+ *
+ * A Markdown file, such as a README, can be tested too, so that its examples
+ * do not go out of date. Give it by name, as in `testscript src README.md`, or
+ * give its directory. Mark a block that is not meant to run with `ignore`, as
+ * in `ts ignore`.
+ *
+ * Its code blocks run like those of a JSDoc comment. It has no exports, so a
+ * `pretest` block imports what the `test` blocks call:
+ *
+ * ````md
+ * ```ts pretest
+ * import { add } from "./add.ts";
+ * ```
+ *
+ * ```test
+ * add(1, 2): 3
+ * ```
+ * ````
+ *
+ * - Every case names what it calls: something that a `pretest` block of the
+ *   file imports or declares, or a dotted path that starts with it.
+ * - The `pretest` blocks go before the cases of every `test` block in the
+ *   file, wherever they are.
+ * - `ts` and `js` blocks import what they use themselves.
+ * - Relative imports start from the directory of the file.
+ * - Only what Markdown takes for a fenced code block runs, in lists and quotes
+ *   too, but not in HTML comments or in indented code.
+ * - JSDoc tags such as `@example` are only text. Put a heading above a `test`
+ *   block to say why its cases matter.
+ * - The report shows the file as one document. In the results it is called
+ *   `(document)`.
+ *
  * ## Type checking
  *
  * - The runtime's type checker checks TypeScript examples: Deno's own
@@ -386,7 +420,7 @@
  *     "status": "fail",
  *     // The blocks that run: ts, js and test, with "ignored" for ignored ones
  *     "blocks": [{
- *       "symbol": "double", // "(module)" for the @module comment
+ *       "symbol": "double", // "(module)" for the @module comment, "(document)" for Markdown
  *       "line": 17, // the block's first line, from 1
  *       "lang": "test",
  *       "info": "test",

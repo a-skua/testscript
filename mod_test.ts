@@ -127,9 +127,11 @@ Deno.test("parseTypeErrors gives up on output it cannot attribute", () => {
 });
 
 for (const runtime of runtimes) {
-  Deno.test(`example/math.ts passes (${runtime})`, async () => {
+  Deno.test(`the passing examples pass (${runtime})`, async () => {
     const report = await testscript({
-      paths: [new URL("./example/math.ts", import.meta.url).pathname],
+      paths: ["./example/math.ts", "./example/math.md"].map((p) =>
+        new URL(p, import.meta.url).pathname
+      ),
       output: "",
       ...runtimeOptions(runtime),
     });
@@ -173,7 +175,7 @@ for (const runtime of runtimes) {
       assertEquals(report.failures[0].message, "double(3): expected 6, got 7");
       assertStringIncludes(
         report.failures[4].message,
-        "a test block has no comments: write `@example <comment>` above a test block of its own",
+        "a test block has no comments: write `@example <comment>` (in Markdown, a heading) above a test block of its own",
       );
     },
   });
@@ -581,6 +583,51 @@ for (const runtime of runtimes) {
         report.content,
         "nope is not a named export of m.ts",
       );
+    });
+  });
+
+  Deno.test(`Markdown files are documented (${runtime})`, async () => {
+    await withFiles({
+      "m.ts": "export const inc = (n: number) => n + 1;\n",
+      "README.md": [
+        "```ts pretest",
+        'import { inc } from "./m.ts";',
+        "```",
+        "```test",
+        "inc(1): 2",
+        "inc(1): 3",
+        "```",
+        // Without imports, both must still be modules of their own.
+        "```ts",
+        "const a = 1;",
+        "```",
+        "```ts",
+        "const a = 2;",
+        'throw new Error("boom");',
+        "```",
+      ].join("\n"),
+    }, async (cwd) => {
+      const stderr: string[] = [];
+      const report = await testscript({
+        ...options,
+        cwd,
+        paths: ["README.md"],
+        onResult: (_, r) => stderr.push(r.stderr),
+      });
+      const s = report.summary;
+      assertEquals(
+        [s.passed, s.failed, s.casesPassed, s.casesFailed],
+        [1, 2, 1, 1],
+      );
+      assertEquals(
+        report.failures.map((f) => [f.file, f.line, f.symbol]),
+        [["README.md", 5, "(document)"], ["README.md", 12, "(document)"]],
+      );
+      assertStringIncludes(stderr.join("\n"), "README.md:13:");
+      // A directory is searched for them too.
+      const all = await testscript({ ...options, cwd, paths: ["."] });
+      assertEquals(all.files, [`${cwd}/README.md`, `${cwd}/m.ts`]);
+      assertEquals(all.summary.failed, 2);
     });
   });
 

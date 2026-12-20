@@ -21,7 +21,7 @@ Host (Deno / Node.js)                       Core (Go → Wasm)
 ──────────────────────                      ──────────────────────────
 cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で plan / render を公開
   ファイル収集・読み込み ──plan(inputs)──▶   internal/extract    typescript-go のパーサで AST 解析
-                                             internal/jsdoc      JSDoc → 説明 / タグ / コードブロック
+                                             internal/jsdoc      JSDoc / Markdown → 説明 / タグ / コードブロック
   ジョブを実行 (src/run.ts) ◀──jobs──        internal/testblock  `[name](args): expected` のパース
                                              internal/plan       実行用プログラム生成・行番号マップ
   結果を収集 ──render(plan, results)──▶      internal/report     HTML / JSON / Markdown 生成
@@ -102,6 +102,11 @@ Core が返すジョブ（`Job`）:
   有無や関数かどうかは型チェックと実行に任せる。どの JSDoc
   でも、対象以外の export を呼べる（2026-12-19 決定。クラスや `@module`
   には呼ぶ対象がなく、関数だけ制限すると規則が増えるため）。
+- Markdown ファイルは「export のないモジュールの、タグのない `@module`
+  コメント」として扱う。`test` が呼べるのは `pretest` で宣言した名前だけ。
+  ディレクトリからも `.ts` や `.js` と同じように探す（2026-12-20 決定。種類で
+  扱いを変えると、黙って対象から外れて気づきにくいため）。実行を想定していない
+  ブロックには `ignore` を付ける。
 - 生成プログラムは Deno と Node.js の両方で動くように作る。
 
 ## 4. 実行

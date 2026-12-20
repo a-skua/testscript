@@ -325,3 +325,30 @@ func TestModuleUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkdownFile(t *testing.T) {
+	p := plan.Build([]plan.Input{
+		{Path: "/w/README.md", Text: "# Title\n\nSee [JSR][jsr].\n\n```ts pretest\nimport { f } from \"./f.ts\";\n```\n\n```test\nf(1): 2\n```\n\n[jsr]: https://jsr.io\n"},
+		{Path: "/w/other.md", Text: "[JSR][jsr]\n"},
+	})
+	results := []Result{{ID: "job1", Code: 1, Stdout: plan.ResultMarker + `[{"line":0,"pass":false,"actual":"3"}]` + "\n"}}
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (Failure{File: "README.md", Line: 10, Symbol: "(document)", Message: "f(1): expected 2, got 3"}); len(out.Failures) != 1 || out.Failures[0] != want {
+		t.Errorf("failures = %+v, want %+v", out.Failures, want)
+	}
+	for _, s := range []string{
+		">Title</h1>",
+		`See <a href="https://jsr.io">JSR</a>.`, // defined after the code blocks
+		"<p>[JSR][jsr]</p>",                     // not defined in this file
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+	if strings.Contains(out.Content, usageTitle) {
+		t.Error("a Markdown file is titled as a module")
+	}
+}

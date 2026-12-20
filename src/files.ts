@@ -9,7 +9,7 @@
 
 import type { Format } from "./wasm.ts";
 
-const SOURCE_EXT = /\.(ts|tsx|mts|js|jsx|mjs)$/;
+const SOURCE_EXT = /\.(ts|tsx|mts|js|jsx|mjs|md|markdown)$/;
 const SKIP_FILE = /(\.d\.ts|[._]test\.(ts|tsx|mts|js|jsx|mjs))$|^\.testscript-/;
 const SKIP_DIR = new Set(["node_modules", "vendor", "coverage"]);
 
@@ -25,10 +25,16 @@ const SKIP_DIR = new Set(["node_modules", "vendor", "coverage"]);
  * ("index.mjs"): true
  * ```
  *
+ * @example Markdown files
+ * ```test
+ * ("README.md"): true
+ * ("guide.markdown"): true
+ * ```
+ *
  * @example Other extensions
  * ```test
  * ("index.cts"): false
- * ("README.md"): false
+ * ("data.json"): false
  * ```
  *
  * @example Declarations and tests
