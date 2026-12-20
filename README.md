@@ -51,8 +51,9 @@ export function add(a: number, b: number): number {
 | `test`                      | 1 行 1 ケース `(引数): 期待値` で、ドキュメント対象の関数を呼ぶ。`関数名(引数): 期待値` なら export を名前で呼ぶ（`@module` でも使える） | 戻り値が期待値と構造的に等しいこと |
 
 README などの Markdown ファイルも、`testscript src README.md`
-のように名前で渡せばテストできます（ディレクトリからは探しません）。`test`
-ブロックで呼ぶ関数は `ts pretest` ブロックで import します。
+のように渡せばテストできます（ディレクトリを渡したときも対象になります）。`test`
+ブロックで呼ぶ関数は `ts pretest` ブロックで import
+します。実行したくないブロックには `ts ignore` のように `ignore` を付けます。
 
 `pretest`、`ignore`、比較の規則、ランタイムごとの違い、CLI のオプション、JSON
 出力の形などは [JSR のドキュメント](https://jsr.io/@askua/testscript/doc)

@@ -586,7 +586,7 @@ for (const runtime of runtimes) {
     });
   });
 
-  Deno.test(`Markdown files are documented when given (${runtime})`, async () => {
+  Deno.test(`Markdown files are documented (${runtime})`, async () => {
     await withFiles({
       "m.ts": "export const inc = (n: number) => n + 1;\n",
       "README.md": [
@@ -624,9 +624,10 @@ for (const runtime of runtimes) {
         [["README.md", 5, "(document)"], ["README.md", 12, "(document)"]],
       );
       assertStringIncludes(stderr.join("\n"), "README.md:13:");
-      // A directory is not searched for them.
-      const { files } = await testscript({ ...options, cwd, paths: ["."] });
-      assertEquals(files, [`${cwd}/m.ts`]);
+      // A directory is searched for them too.
+      const all = await testscript({ ...options, cwd, paths: ["."] });
+      assertEquals(all.files, [`${cwd}/README.md`, `${cwd}/m.ts`]);
+      assertEquals(all.summary.failed, 2);
     });
   });
 

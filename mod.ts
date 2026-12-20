@@ -290,9 +290,9 @@
  * ## Markdown files
  *
  * A Markdown file, such as a README, can be tested too, so that its examples
- * do not go out of date. Give it by name, as in `testscript src README.md`:
- * directories are not searched for `.md` files, as these may have code that is
- * not meant to run.
+ * do not go out of date. Give it by name, as in `testscript src README.md`, or
+ * give its directory. Mark a block that is not meant to run with `ignore`, as
+ * in `ts ignore`.
  *
  * Its code blocks run like those of a JSDoc comment. It has no exports, so a
  * `pretest` block imports what the `test` blocks call:
