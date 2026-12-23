@@ -352,3 +352,41 @@ func TestMarkdownFile(t *testing.T) {
 		t.Error("a Markdown file is titled as a module")
 	}
 }
+
+func TestExamplesInNavigation(t *testing.T) {
+	const text = "/**\n * @example Of the module\n * ```ts\n * f(1);\n * ```\n * @module\n */\n\n" +
+		"/**\n * F.\n *\n * @example Edges of `f` & [more](https://example.com)\n * ```test\n * (1): 1\n * ```\n" +
+		" * @example\n * ```test\n * (2): 2\n * ```\n" +
+		" * @example Wrong\n * ```test\n * (3): 4\n * ```\n" +
+		" * @example Only text\n */\nexport function f(x: number) { return x; }\n"
+	p := plan.Build([]plan.Input{{Path: "/w/m.ts", Text: text}})
+	result := func(id, pass, actual string) Result {
+		return Result{ID: id, Stdout: plan.ResultMarker + `[{"line":0,"pass":` + pass + `,"actual":"` + actual + `"}]` + "\n"}
+	}
+	results := []Result{{ID: "job1"}, result("job2", "true", "1"), result("job3", "true", "2"), result("job4", "false", "3")}
+	// Changes the case of "Wrong", on line 22.
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ m.ts\n@@ -22 +22 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		// No test block of the module ran, so that it has no title of its own.
+		`<li class="sym item pass">` + "\n" + `<ul class="examples">` + "\n" +
+			`<li><span class="dot pass" title="passed"></span><a href="#ex-mod-m-ts-0-0">Of the module</a></li>` + "\n</ul></li>\n",
+		// The example without a title is left out, and a link has no links in it.
+		`<a href="#sym-f-0">f</a>` + "\n" + `<ul class="examples">` + "\n" +
+			`<li><span class="dot pass" title="passed"></span><a href="#ex-sym-f-0-0">Edges of <code>f</code> &amp; more</a></li>` + "\n" +
+			`<li class="changed"><span class="dot fail" title="failed"></span><a href="#ex-sym-f-0-2">Wrong</a></li>` + "\n" +
+			`<li><span class="dot " title=""></span><a href="#ex-sym-f-0-3">Only text</a></li>` + "\n</ul></li>\n",
+		`<div class="example-title" id="ex-mod-m-ts-0-0">Of the module</div>`,
+		`<div class="example-title" id="ex-sym-f-0-0">`,
+		`<div class="example-title" id="ex-sym-f-0-2">Wrong</div>`,
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+	if n := strings.Count(out.Content, `<ul class="examples">`); n != 2 {
+		t.Errorf("%d lists of examples, want 2", n)
+	}
+}

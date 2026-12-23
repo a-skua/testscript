@@ -456,6 +456,11 @@
  * In the HTML report, a `@module` comment whose `test` blocks run is titled
  * "Module usage" and listed with the declarations.
  *
+ * The index of the HTML report lists the declarations of each file and, under
+ * each, the titles of its `@example` tags with the status of their examples,
+ * so that it shows what is tested. An `@example` without a title is not
+ * listed.
+ *
  * The HTML report can be read a part at a time: the filters in the summary
  * show only the declarations and module comments with a label, and the files
  * that have any.
