@@ -370,6 +370,46 @@
  * - Files whose names contain `#`, `?` or `%` need `--no-check`: `tsc` cannot
  *   resolve their imports.
  *
+ * ## Server
+ *
+ * For examples that call an API, such as the requests in its documentation,
+ * {@linkcode Options.server} starts a server before the examples run and stops
+ * it afterwards. A `pretest` block is not the place for it: it runs once for
+ * each `test` block, in processes of their own that would use the same port.
+ *
+ * ```ts ignore
+ * import process from "node:process";
+ * import { testscript } from "@askua/testscript";
+ *
+ * await testscript({
+ *   paths: ["docs/api.md"],
+ *   runtimeFlags: ["--allow-net=localhost:4000"],
+ *   server: {
+ *     command: "deno task dev",
+ *     url: "http://localhost:4000/health",
+ *     reuseExisting: !process.env.CI,
+ *   },
+ * });
+ * ```
+ *
+ * - The server starts once, after type checking, however many blocks run. It
+ *   does not start when no block runs, for example because of type errors.
+ * - The examples start once {@linkcode ServerOptions.url} responds to a `GET`
+ *   with a status below 500. Redirects are not followed.
+ * - When the server exits before the examples have finished, or does not
+ *   respond within {@linkcode ServerOptions.timeoutMs} (60 seconds by
+ *   default), {@link testscript} rejects with the end of the server's output,
+ *   and writes no report.
+ * - A server that already responds at the URL is an error, as the examples
+ *   might test an old version. With {@linkcode ServerOptions.reuseExisting}
+ *   it is used, and not stopped afterwards.
+ * - The server is stopped with every process it started, also when the run
+ *   fails or is interrupted (Ctrl+C). It gets a SIGTERM, and is killed when
+ *   it has not exited 5 seconds later.
+ * - Examples run at the same time, so that those that change the same data
+ *   need a {@linkcode Options.concurrency} of 1.
+ * - There is no option for it on the command line.
+ *
  * ## Links
  *
  * In the HTML report, the JSDoc tags &#123;@link name}, &#123;@linkcode name}
@@ -518,7 +558,8 @@
  * ## Limitations
  *
  * - Each block starts a process, which takes time when there are many.
- * - Windows paths are not tested.
+ * - Windows paths are not tested, and on Windows only the shell that runs the
+ *   command of a server is stopped, not what it started.
  *
  * @module
  */
@@ -530,6 +571,7 @@ import {
   createRunner,
   forEachConcurrently,
   hostRuntime,
+  mayRun,
   type Program,
   removeFiles,
   resolvePath,
@@ -538,6 +580,7 @@ import {
   writeHarness,
   writeProgram,
 } from "./src/run.ts";
+import { type Server, type ServerOptions, startServer } from "./src/server.ts";
 import { isSkippedDir, isSource, reportFormat } from "./src/files.ts";
 import { relative, tidyOutput } from "./src/output.ts";
 import { version } from "./lib/version.ts";
@@ -551,7 +594,15 @@ import {
 } from "./src/wasm.ts";
 
 export { relative, resolvePath };
-export type { Failure, Format, Job, JobResult, Runtime, Summary };
+export type {
+  Failure,
+  Format,
+  Job,
+  JobResult,
+  Runtime,
+  ServerOptions,
+  Summary,
+};
 
 /** Options of {@link testscript}. */
 export interface Options {
@@ -594,6 +645,11 @@ export interface Options {
   concurrency?: number;
   /** Time limit of one example in milliseconds. Defaults to 60 000. */
   timeoutMs?: number;
+  /**
+   * A server to start before the examples run and to stop afterwards. See
+   * "Server" above.
+   */
+  server?: ServerOptions;
   /**
    * Title of the report. Defaults to one made from the directory's name and
    * the version of testscript, such as `src — testscript 1.2.3`.
@@ -651,7 +707,8 @@ function basename(p: string): string {
  *
  * Failing examples do not reject the promise: look at `summary.failed` or
  * `failures`. It rejects when the run itself is impossible, e.g. when a path
- * does not exist or there is no `tsc` to type check with under Node.js.
+ * does not exist, there is no `tsc` to type check with under Node.js or the
+ * server does not start.
  *
  * @example Write an HTML report
  * ```ts
@@ -718,6 +775,7 @@ export async function testscript(options: Options = {}): Promise<Report> {
     runner,
     concurrency,
     timeoutMs,
+    server: options.server,
     onResult: options.onResult,
   });
 
@@ -744,6 +802,7 @@ interface RunOptions {
   runner: Runner;
   concurrency: number;
   timeoutMs: number;
+  server?: ServerOptions;
   onResult?: (job: Job, result: JobResult) => void;
 }
 
@@ -754,6 +813,7 @@ async function runJobs(
 ): Promise<JobResult[]> {
   const results: JobResult[] = new Array(jobs.length);
   const temporary: string[] = [];
+  let server: Server | undefined;
   try {
     const harnesses = await writeHarness(opts.runner, jobs, harness, temporary);
     const written = await Promise.allSettled(
@@ -766,11 +826,19 @@ async function runJobs(
     for (const w of written) if (w.status === "rejected") throw w.reason;
     // Type check every program at once, then run them without checking.
     const typeErrors = await opts.runner.check(programs, opts.concurrency);
+    // After every file is written, which a server may watch.
+    const runs = programs.some((p) => mayRun(p.job, typeErrors.get(p.file)));
+    if (opts.server && runs) {
+      server = await startServer(opts.server, opts.cwd);
+    }
     await forEachConcurrently(programs, opts.concurrency, async (p, i) => {
+      server?.assertRunning();
       results[i] = await runJob(p, typeErrors.get(p.file), opts);
       opts.onResult?.(p.job, results[i]);
     });
+    server?.assertRunning();
   } finally {
+    await server?.stop();
     await removeFiles(temporary);
   }
   return results;

@@ -199,16 +199,24 @@ export interface Runner {
 }
 
 /**
- * Like a type checking run: a snippet with type errors does not run, while
- * cases still run so that the report shows each result. Either way the job
- * fails.
+ * Whether a job runs, given its type errors: a snippet with type errors does
+ * not, while cases still run so that the report shows each result. Without a
+ * result of the type check it may run.
+ */
+export function mayRun(job: Job, typeErrors: string | undefined): boolean {
+  return !typeErrors || job.kind !== "snippet";
+}
+
+/**
+ * Like a type checking run: only what {@link mayRun} runs. A job with type
+ * errors fails either way.
  */
 async function runChecked(
   job: Job,
   typeErrors: string,
   run: () => Promise<ExecResult>,
 ): Promise<ExecResult> {
-  if (typeErrors && job.kind === "snippet") {
+  if (!mayRun(job, typeErrors)) {
     return { code: 1, stdout: "", stderr: typeErrors, timedOut: false };
   }
   const res = await run();
