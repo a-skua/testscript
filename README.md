@@ -11,6 +11,8 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
   のドキュメントの「Writing for review」
 - 構想: [docs/DRAFT.md](docs/DRAFT.md)
 - 内部の設計: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- `test` ブロックの構文: [docs/TEST_BLOCK.md](docs/TEST_BLOCK.md)
+  （テストを兼ねた仕様書）
 - 公開手順: [docs/PUBLISH.md](docs/PUBLISH.md)
 
 ```sh
@@ -69,7 +71,7 @@ TypeScript 5.0+ の tsc）
 ```sh
 deno task build   # lib/ を生成（下の test / check は自動で先に実行する）
 deno task check   # 公開前のチェック一式（fmt / lint / go / deno / self / publish --dry-run）
-deno task check:self   # testscript 自身の JSDoc の例のレポート (test-self.html)
+deno task check:self   # testscript 自身の JSDoc と仕様書の例のレポート (test-self.html)
 deno task test    # example/math.ts と math.md のレポート (test.html) を生成
 deno task test:node   # 同じことを Node.js で
 deno task test:failing   # わざと失敗する example/failing.ts のレポート (test-failing.html)
@@ -84,7 +86,8 @@ deno task test:failing   # わざと失敗する example/failing.ts のレポー
 TESTSCRIPT_TSC=path/to/node_modules/.bin/tsc deno task check
 ```
 
-testscript 自身の JSDoc の例も testscript で実行します（`check:self`）。ただし、
+testscript 自身の JSDoc と仕様書（`docs/TEST_BLOCK.md`）の例も testscript
+で実行します（`check:self`）。ただし、
 判定が壊れると自分のテストも通ってしまうので、比較・失敗の検出・タイムアウトは
 `mod_test.ts` と Go のテストで確認します。
 
