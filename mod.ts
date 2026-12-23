@@ -169,6 +169,9 @@
  *   property, constructor, getter, setter, interface, type, enum, namespace
  *   or variable. They are named like `foo`, `Point`, `Point.origin` (static)
  *   and `Point#norm` (instance).
+ * - The members of an interface, and of a type alias of an object type, are
+ *   documented like those of a class, as `Options#check`. Those of types nested
+ *   in them are only shown in the code, with their comments.
  *
  * ## Code blocks that run
  *
@@ -419,8 +422,7 @@
  *   and &#123;@link name text} show the text instead.
  * - A name is looked up in the same file first, then in the other files of
  *   the report in their order. `Point.norm` and `Point#norm` both find the
- *   method `norm`. A member without a JSDoc comment, such as a property of an
- *   interface, links to its owner.
+ *   method `norm`. A member without a JSDoc comment links to its owner.
  * - A URL that starts with `https://` or `http://` links to it.
  * - A name that is not in the report is shown without a link.
  * - A tag is on one line. In code spans and code blocks, it is only text.
