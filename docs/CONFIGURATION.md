@@ -65,6 +65,7 @@ if (summary.failed > 0) process.exitCode = 1;
 Deno では、例は権限なしで動く。必要な権限だけを `runtimeFlags` で与える。
 
 ```ts
+import process from "node:process";
 import { testscript } from "@askua/testscript";
 
 const { summary } = await testscript({
@@ -73,6 +74,7 @@ const { summary } = await testscript({
   runtimeFlags: ["--allow-read=example", "--allow-env=HOME"],
 });
 console.log(summary.failed);
+if (summary.failed > 0) process.exitCode = 1;
 ```
 
 Node.js では権限の制限はなく、`runtimeFlags` は `node` のフラグになる。
@@ -119,6 +121,7 @@ if (summary.failed > 0) process.exitCode = 1;
 `format: "json"` にすると、ツールや AI エージェントで扱いやすい。
 
 ```ts
+import process from "node:process";
 import { testscript } from "@askua/testscript";
 
 const { content } = await testscript({
@@ -128,6 +131,7 @@ const { content } = await testscript({
 });
 const report = JSON.parse(content);
 console.log(report.status, report.summary);
+if (report.summary.failed > 0) process.exitCode = 1;
 ```
 
 CLI では、出力先を `.json` にするだけでよい。
