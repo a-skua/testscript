@@ -80,6 +80,10 @@ const (
 	KindNamespaceExport          = ast.KindNamespaceExport
 	KindMethodDeclaration        = ast.KindMethodDeclaration
 	KindPropertyDeclaration      = ast.KindPropertyDeclaration
+	KindMethodSignature          = ast.KindMethodSignature
+	KindPropertySignature        = ast.KindPropertySignature
+	KindTypeLiteral              = ast.KindTypeLiteral
+	KindComputedPropertyName     = ast.KindComputedPropertyName
 	KindConstructor              = ast.KindConstructor
 	KindGetAccessor              = ast.KindGetAccessor
 	KindSetAccessor              = ast.KindSetAccessor

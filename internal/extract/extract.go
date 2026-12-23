@@ -284,8 +284,8 @@ func Parse(path, text string) (*Module, error) {
 			}
 			m.Symbols = append(m.Symbols, sym)
 		}
-		if s.Kind == ts.KindClassDeclaration {
-			m.Symbols = append(m.Symbols, f.members(s, name, exported || local.exported[name], local.importName(name, exported, isDefault))...)
+		if owner := memberOwner(s); owner != nil {
+			m.Symbols = append(m.Symbols, f.members(owner, name, exported || local.exported[name], local.importName(name, exported, isDefault))...)
 		}
 	}
 
@@ -406,40 +406,66 @@ func declarationKind(k ts.Kind) string {
 	return ""
 }
 
-func (f *file) members(class *ts.Node, className string, exported bool, importName string) []Symbol {
+// memberOwner returns the node whose members are documented on their own: a
+// class, an interface or the object type of a type alias. nil for any other
+// declaration.
+func memberOwner(s *ts.Node) *ts.Node {
+	switch s.Kind {
+	case ts.KindClassDeclaration, ts.KindInterfaceDeclaration:
+		return s
+	case ts.KindTypeAliasDeclaration:
+		if t := s.Type(); t != nil && t.Kind == ts.KindTypeLiteral {
+			return t
+		}
+	}
+	return nil
+}
+
+// memberKind returns "" for members that have no name to document them by,
+// such as index signatures.
+func memberKind(k ts.Kind) string {
+	switch k {
+	case ts.KindMethodDeclaration, ts.KindMethodSignature:
+		return "method"
+	case ts.KindPropertyDeclaration, ts.KindPropertySignature:
+		return "property"
+	case ts.KindConstructor:
+		return "constructor"
+	case ts.KindGetAccessor:
+		return "getter"
+	case ts.KindSetAccessor:
+		return "setter"
+	}
+	return ""
+}
+
+func (f *file) members(owner *ts.Node, ownerName string, exported bool, importName string) []Symbol {
 	var out []Symbol
-	for _, mem := range class.Members() {
+	for _, mem := range owner.Members() {
 		raw, docPos, ok := f.docComment(mem)
 		if !ok {
 			continue
 		}
 		flags := mem.ModifierFlags()
 		static := flags&ts.ModifierFlagsStatic != 0
-		var kind string
-		switch mem.Kind {
-		case ts.KindMethodDeclaration:
-			kind = "method"
-		case ts.KindPropertyDeclaration:
-			kind = "property"
-		case ts.KindConstructor:
-			kind = "constructor"
-		case ts.KindGetAccessor:
-			kind = "getter"
-		case ts.KindSetAccessor:
-			kind = "setter"
-		default:
+		kind := memberKind(mem.Kind)
+		if kind == "" {
 			continue
 		}
 		memName := "constructor"
 		if n := mem.Name(); n != nil {
-			memName = n.Text()
+			if n.Kind == ts.KindComputedPropertyName {
+				memName = f.slice(f.start(n), n.End()) // [Symbol.iterator]
+			} else {
+				memName = n.Text()
+			}
 		}
 		sep := "#"
 		if static {
 			sep = "."
 		}
 		sym := Symbol{
-			Name:      className + sep + memName,
+			Name:      ownerName + sep + memName,
 			Kind:      kind,
 			Exported:  exported,
 			Signature: f.signature(mem),
@@ -456,7 +482,7 @@ func (f *file) members(class *ts.Node, className string, exported bool, importNa
 		case flags&ts.ModifierFlagsPrivate != 0 || mem.Name().Kind == ts.KindPrivateIdentifier:
 			sym.CallError = sym.Name + " is private"
 		default:
-			setCall(&sym, className, importName)
+			setCall(&sym, ownerName, importName)
 			if sym.Call != "" {
 				sym.Call += "." + memName
 			}
@@ -466,7 +492,8 @@ func (f *file) members(class *ts.Node, className string, exported bool, importNa
 	return out
 }
 
-// signature is the declaration's text without its body.
+// signature is the declaration's text without its body, or without the
+// comments of its members when these are documented on their own.
 func (f *file) signature(n *ts.Node) string {
 	from := f.start(n)
 	switch n.Kind {
@@ -474,6 +501,20 @@ func (f *file) signature(n *ts.Node) string {
 		// The member list starts right after "{".
 		to := n.MemberList().Loc.Pos() - 1
 		return f.slice(from, to)
+	case ts.KindInterfaceDeclaration, ts.KindTypeAliasDeclaration:
+		owner := memberOwner(n)
+		if owner == nil {
+			break
+		}
+		var b strings.Builder
+		for _, mem := range owner.Members() {
+			if _, pos, ok := f.docComment(mem); ok && memberKind(mem.Kind) != "" {
+				b.WriteString(f.text[from:pos])
+				from = f.start(mem)
+			}
+		}
+		b.WriteString(f.text[from:n.End()])
+		return strings.TrimSuffix(strings.TrimSpace(b.String()), ";")
 	case ts.KindFunctionDeclaration, ts.KindMethodDeclaration, ts.KindConstructor, ts.KindGetAccessor, ts.KindSetAccessor:
 		if b := n.Body(); b != nil {
 			return strings.TrimSuffix(f.slice(from, b.Pos()), ";")

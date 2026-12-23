@@ -212,3 +212,70 @@ export default def;
 		}
 	}
 }
+
+func TestTypeMembers(t *testing.T) {
+	m, err := Parse("/w/m.ts", `/** Options. */
+export interface Options {
+  /** Files. */
+  paths?: string[];
+  plain: number;
+  /** Called. */
+  onResult(code: number): void;
+  /** Any other. */
+  [key: string]: unknown;
+  /** Nested. */
+  server: {
+    /** Inner. */
+    url: string;
+  };
+}
+/** Alias. */
+type Point = { /** Left. */ x: number; y: number };
+/** Union. */
+export type Id = string | {
+  /** Raw. */
+  id: string;
+};
+export class C {
+  /** Iterates. */
+  *[Symbol.iterator]() {}
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type sym struct {
+		Name, Kind, Doc, Signature string
+		DocLine, EndLine           int
+	}
+	var got []sym
+	for _, s := range m.Symbols {
+		if s.Call != "" || s.CallError == "" {
+			t.Errorf("%s: Call = %q, CallError = %q", s.Name, s.Call, s.CallError)
+		}
+		got = append(got, sym{s.Name, s.Kind, s.Doc.Description.Blocks[0].Text, s.Signature, s.DocLine, s.EndLine})
+	}
+	want := []sym{
+		{"Options", "interface", "Options.", `export interface Options {
+  paths?: string[];
+  plain: number;
+  onResult(code: number): void;
+  /** Any other. */
+  [key: string]: unknown;
+  server: {
+    /** Inner. */
+    url: string;
+  };
+}`, 1, 15},
+		{"Options#paths", "property", "Files.", "paths?: string[]", 3, 4},
+		{"Options#onResult", "method", "Called.", "onResult(code: number): void", 6, 7},
+		{"Options#server", "property", "Nested.", "server: {\n    /** Inner. */\n    url: string;\n  }", 10, 14},
+		{"Point", "type", "Alias.", "type Point = { x: number; y: number }", 16, 17},
+		{"Point#x", "property", "Left.", "x: number", 17, 17},
+		{"Id", "type", "Union.", "export type Id = string | {\n  /** Raw. */\n  id: string;\n}", 18, 22},
+		{"C#[Symbol.iterator]", "method", "Iterates.", "*[Symbol.iterator]()", 24, 25},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("symbols =\n%+v\nwant\n%+v", got, want)
+	}
+}

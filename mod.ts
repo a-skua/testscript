@@ -169,6 +169,9 @@
  *   property, constructor, getter, setter, interface, type, enum, namespace
  *   or variable. They are named like `foo`, `Point`, `Point.origin` (static)
  *   and `Point#norm` (instance).
+ * - The members of an interface, and of a type alias of an object type, are
+ *   documented like those of a class, as `Options#check`. Those of types nested
+ *   in them are only shown in the code, with their comments.
  *
  * ## Code blocks that run
  *
@@ -419,8 +422,7 @@
  *   and &#123;@link name text} show the text instead.
  * - A name is looked up in the same file first, then in the other files of
  *   the report in their order. `Point.norm` and `Point#norm` both find the
- *   method `norm`. A member without a JSDoc comment, such as a property of an
- *   interface, links to its owner.
+ *   method `norm`. A member without a JSDoc comment links to its owner.
  * - A URL that starts with `https://` or `http://` links to it.
  * - A name that is not in the report is shown without a link.
  * - A tag is on one line. In code spans and code blocks, it is only text.
@@ -556,6 +558,46 @@
  * console.log(summary.failed === 0 ? "ok" : "failed");
  * ```
  *
+ * ### Options
+ *
+ * Every option of {@link testscript}, with the one of the command line that
+ * does the same:
+ *
+ * | Option                              | Command line     | Default                        |
+ * | ----------------------------------- | ---------------- | ------------------------------ |
+ * | **What to test**                    |                  |                                |
+ * | {@linkcode Options.paths}           | `[paths...]`     | The current directory          |
+ * | {@linkcode Options.cwd}             |                  | The current directory          |
+ * | **How to run it**                   |                  |                                |
+ * | {@linkcode Options.runtime}         | `--runtime`      | What runs testscript           |
+ * | {@linkcode Options.runtimeFlags}    | After `--`       | None                           |
+ * | {@linkcode Options.check}           | `--no-check`     | `true`                         |
+ * | {@linkcode Options.tsc}             | `--tsc`          | The nearest one                |
+ * | {@linkcode Options.concurrency}     | `--jobs`         | The number of CPUs, up to 8    |
+ * | {@linkcode Options.timeoutMs}       | `--timeout`      | 60 000 (one minute)            |
+ * | {@linkcode Options.server}          |                  | None                           |
+ * | **The report**                      |                  |                                |
+ * | {@linkcode Options.output}          | `--output`       | `test.html` or `test.json`     |
+ * | {@linkcode Options.format}          | `--format`       | By the extension of the output |
+ * | {@linkcode Options.title}           | `--title`        | The directory and the version  |
+ * | {@linkcode Options.diff}            | `--diff`         | None                           |
+ * | {@linkcode Options.onResult}        |                  | None                           |
+ *
+ * `--diff` takes the path of a file, but {@linkcode Options.diff} its text. A
+ * script reads the changes of a branch like this:
+ *
+ * ```ts ignore
+ * import { execFileSync } from "node:child_process";
+ * import { testscript } from "@askua/testscript";
+ *
+ * await testscript({
+ *   paths: ["src"],
+ *   diff: execFileSync("git", ["diff", "origin/main"], { encoding: "utf8" }),
+ *   onResult: (job, result) =>
+ *     console.log(result.code === 0 ? "ok" : "FAIL", `${job.file}:${job.line}`),
+ * });
+ * ```
+ *
  * ## Limitations
  *
  * - Each block starts a process, which takes time when there are many.
@@ -605,63 +647,138 @@ export type {
   Summary,
 };
 
-/** Options of {@link testscript}. */
+/**
+ * Options of {@link testscript}. All of them are optional: without any, it
+ * tests the current directory and writes `test.html`.
+ *
+ * "Options" in the documentation of the module lists them by purpose, with
+ * the command line option for each.
+ */
 export interface Options {
-  /** Files or directories to document. Defaults to the current directory. */
+  /**
+   * Files or directories to document, relative to {@linkcode Options.cwd}.
+   * Defaults to that directory, also when the array is empty.
+   *
+   * A file is documented whatever its name. A directory is searched for
+   * TypeScript, JavaScript and Markdown files, but for tests, `*.d.ts`, hidden
+   * files and `node_modules`. The report has the files in the order of the
+   * paths; one that two paths lead to is in it twice. A path that does not
+   * exist rejects.
+   *
+   * For example: `["src", "README.md"]`.
+   */
   paths?: string[];
   /**
-   * Where to write the report. Defaults to `test.html`, or `test.json` when
-   * `format` is `json`. Empty: no file.
+   * The file to write the report to, relative to {@linkcode Options.cwd}. Its
+   * directory must exist, and a file that is there is overwritten.
+   *
+   * Defaults to `test.html`, or `test.json` when {@linkcode Options.format} is
+   * `json`. With an empty string no file is written: read
+   * {@linkcode Report.content} instead.
    */
   output?: string;
   /**
-   * The report's format: `html` (the documentation with the results) or
-   * `json` (the results only). Defaults to `json` when `output` ends with
-   * `.json`, otherwise `html`.
+   * What the report has in it:
+   *
+   * - `html`: the documentation with the results, to read.
+   * - `json`: the results only, for CI, other tools and AI agents. See
+   *   "Reports" above for its shape.
+   *
+   * Defaults to `json` when {@linkcode Options.output} ends with `.json`,
+   * otherwise `html`.
    */
   format?: Format;
-  /** The working directory. Defaults to the current directory. */
+  /**
+   * The directory to work in, relative to the current one, which is the
+   * default. {@linkcode Options.paths}, {@linkcode Options.output} and
+   * {@linkcode Options.tsc} are relative to it, the examples and the server
+   * run in it, and the report shows paths relative to it.
+   *
+   * Set it to `import.meta.dirname` in a script that should do the same
+   * wherever it is started from.
+   */
   cwd?: string;
   /**
-   * What runs the examples. Defaults to the runtime testscript runs under.
+   * What runs the examples, whichever runs testscript itself, which is the
+   * default:
    *
-   * - `deno`: `deno run --check`, without permissions.
-   * - `node`: `node` (TypeScript by type stripping), type checked with
-   *   `tsc` beforehand. Not sandboxed.
+   * - `deno`: `deno run`, without permissions unless
+   *   {@linkcode Options.runtimeFlags} grants them. Deno checks the types.
+   * - `node`: `node`, which removes the types, and is **not** sandboxed. `tsc`
+   *   checks the types.
+   *
+   * The one that does not run testscript must be on the `PATH`. See "Runtimes"
+   * above for what each of them needs.
    */
   runtime?: Runtime;
-  /** Extra flags for `deno run` or `node`, e.g. `["--allow-read"]`. */
+  /**
+   * Flags for each `deno run` or `node` that runs an example. None by default.
+   *
+   * With Deno, this is how examples get permissions, for example
+   * `["--allow-read=data", "--allow-net=localhost:4000"]`. Each flag is an
+   * element of its own. They do not apply to {@linkcode Options.server}, whose
+   * command has flags of its own.
+   */
   runtimeFlags?: string[];
-  /** Type check TypeScript examples. Defaults to `true`. */
+  /**
+   * Whether to type check the TypeScript examples. Defaults to `true`: a `ts`
+   * block with a type error does not run and fails, and a `test` block with
+   * one fails, but shows the result of each case.
+   *
+   * With `false`, type errors are not found, and Node.js needs no `tsc`.
+   */
   check?: boolean;
   /**
-   * The `tsc` to type check with under Node.js. Defaults to the nearest
-   * `node_modules/.bin/tsc`, then `tsc` on the `PATH`.
+   * The `tsc` that checks the types when {@linkcode Options.runtime} is `node`,
+   * 5.0 or later. Not used with Deno.
+   *
+   * A path with a slash is relative to {@linkcode Options.cwd}; a name alone is
+   * looked up on the `PATH`. Defaults to the nearest `node_modules/.bin/tsc`,
+   * then `tsc` on the `PATH`.
    */
   tsc?: string;
   /**
    * How many examples run at the same time: a positive integer. Defaults to
-   * the available parallelism, up to 8.
+   * the number of CPUs available, up to 8.
+   *
+   * Set it to 1 when examples change something they share, such as a file or
+   * the data of a server.
    */
   concurrency?: number;
-  /** Time limit of one example in milliseconds. Defaults to 60 000. */
+  /**
+   * Time limit of one example in milliseconds. Defaults to 60 000.
+   *
+   * An example that takes longer is killed with every process it started, and
+   * fails with the exit code 124; the others still run. The time the server
+   * takes to start has a limit of its own, {@linkcode ServerOptions.timeoutMs}.
+   */
   timeoutMs?: number;
   /**
-   * A server to start before the examples run and to stop afterwards. See
-   * "Server" above.
+   * A server to start before the examples run and to stop afterwards, for
+   * examples that call an API. None by default. See "Server" above.
    */
   server?: ServerOptions;
   /**
-   * Title of the report. Defaults to one made from the directory's name and
-   * the version of testscript, such as `src — testscript 1.2.3`.
+   * Title of the report. Defaults to the name of the directory
+   * {@linkcode Options.cwd} and the version of testscript, such as
+   * `my-project — testscript 1.2.3`.
    */
   title?: string;
   /**
-   * A unified diff, such as the output of `git diff` or `diff -u`. The
-   * report marks what it changes. See "Changes" above.
+   * The text of a unified diff, such as the output of `git diff` or `diff -u`,
+   * not the path of a file. The report marks what it changes; every example
+   * still runs. Nothing is marked by default. See "Changes" above.
    */
   diff?: string;
-  /** Called after each example finishes. */
+  /**
+   * Called after each example has finished, for example to show the progress.
+   * Not called for blocks that are ignored or cannot run.
+   *
+   * Examples run at the same time, so the calls come in the order they finish.
+   * A {@linkcode JobResult.code} of 0 means that the example passed. When it
+   * throws, no more examples start and {@link testscript} rejects. A promise
+   * it returns is not awaited.
+   */
   onResult?: (job: Job, result: JobResult) => void;
 }
 
