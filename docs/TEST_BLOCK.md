@@ -61,6 +61,7 @@ parse('f(x ? (a) : b): (c)'): ["f", "x ? (a) : b", "(c)"]
 
 ```test
 parse('  f( 1 )  :  1  '): ["f", "1", "1"]
+parse('  (1): 1'): ["", "1", "1"]
 parse('f (1): 1'): { error: FORM }
 ```
 
@@ -144,7 +145,7 @@ const core = await loadCore();
 function parse(line: string) {
   const fence = "```";
   const block = `${fence}test\n${line}\n${fence}\n`;
-  const [input, find] = line.startsWith("(")
+  const [input, find] = line.trimStart().startsWith("(")
     ? [
       {
         path: "/w/m.ts",
