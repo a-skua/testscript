@@ -400,3 +400,40 @@ func TestExamplesInNavigation(t *testing.T) {
 		t.Errorf("HTML lacks %q", want)
 	}
 }
+
+func TestHeadingsInNavigation(t *testing.T) {
+	const text = "# The `f` [guide](https://example.com)\n\nIntro\n\n" + // line 1
+		"## Right\n\n```test\nf(1): 1\n```\n\n### Detail\n\n" + // line 5
+		"Wrong & more\n---\n\n```test\nf(2): 3\n```\n\n" + // line 13
+		"> ## Quoted\n\n## Text only\n\n```ts pretest\nconst f = (n: number) => n;\n```\n"
+	p := plan.Build([]plan.Input{
+		{Path: "/w/a.md", Text: text},
+		{Path: "/w/m.ts", Text: "/**\n * ## Heading\n * @module\n */\nexport const x = 1;\n"},
+	})
+	results := []Result{
+		{ID: "job1", Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"1"}]` + "\n"},
+		{ID: "job2", Stdout: plan.ResultMarker + `[{"line":0,"pass":false,"actual":"2"}]` + "\n"},
+	}
+	// Changes the case on line 17.
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ a.md\n@@ -17 +17 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		`<li class="sym item fail changed">` + "\n" + `<ul class="examples">` + "\n" +
+			// The section of the title has all the others in it.
+			`<li class="h1 changed"><span class="dot fail" title="failed"></span><a href="#h-0-0">The <code>f</code> guide</a></li>` + "\n" +
+			`<li class="h2"><span class="dot pass" title="passed"></span><a href="#h-0-1">Right</a></li>` + "\n" +
+			`<li class="h2 changed"><span class="dot fail" title="failed"></span><a href="#h-0-2">Wrong &amp; more</a></li>` + "\n" +
+			`<li class="h2"><span class="dot " title=""></span><a href="#h-0-3">Text only</a></li>` + "\n</ul></li>\n",
+		`<h1 id="h-0-0">The <code>f</code> <a href="https://example.com">guide</a></h1>`,
+		`<h2 id="h-0-2">Wrong &amp; more</h2>`,
+		"<h3>Detail</h3>",
+		"<h2>Quoted</h2>",
+		"<h2>Heading</h2>", // of a module comment
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+}

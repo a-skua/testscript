@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"math"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	gmrenderer "github.com/yuin/goldmark/renderer"
@@ -204,6 +206,22 @@ type fileView struct {
 	Status      string
 	Changed     bool
 	Symbols     []symbolView
+	// Headings are the headings of a Markdown file that the index lists.
+	Headings []headingView
+}
+
+// headingView is a heading of level 1 or 2 with its section, which ends at the
+// next heading of the same level or a higher one.
+type headingView struct {
+	Level  int
+	Anchor string
+	HTML   string
+	// Line is the line of the heading in the file.
+	Line int
+	// Status is the status of the examples in the section.
+	Status string
+	// Changed is set when the diff changes the section.
+	Changed bool
 }
 
 type pageView struct {
@@ -229,7 +247,8 @@ var md = goldmark.New(
 // markdown renders markdown text; raw HTML in it is not passed through.
 // {@link} tags link where resolve says, or nowhere when it is nil.
 // refs are link reference definitions from outside s.
-func markdown(s string, resolve resolver, refs []parser.Reference) string {
+// Each of prepare may change the parsed text before it is rendered.
+func markdown(s string, resolve resolver, refs []parser.Reference, prepare ...func(ast.Node)) string {
 	var buf bytes.Buffer
 	pc := parser.NewContext()
 	for _, ref := range refs {
@@ -238,7 +257,11 @@ func markdown(s string, resolve resolver, refs []parser.Reference) string {
 	if resolve != nil {
 		pc.Set(resolverKey, resolve)
 	}
-	if err := md.Convert([]byte(s), &buf, parser.WithContext(pc)); err != nil {
+	doc := md.Parser().Parse(text.NewReader([]byte(s)), parser.WithContext(pc))
+	for _, f := range prepare {
+		f(doc)
+	}
+	if err := md.Renderer().Render(&buf, []byte(s), doc); err != nil {
 		return "<p>" + html.EscapeString(s) + "</p>"
 	}
 	return buf.String()
@@ -247,6 +270,57 @@ func markdown(s string, resolve resolver, refs []parser.Reference) string {
 // markdown renders text of the file being rendered.
 func (r *renderer) markdown(s string) string {
 	return markdown(s, r.links.resolve(r.fileIndex), r.refs)
+}
+
+// markdownText renders text of the Markdown file being rendered, and adds its
+// headings to those of the file.
+func (r *renderer) markdownText(s string, line int) string {
+	return markdown(s, r.links.resolve(r.fileIndex), r.refs, func(doc ast.Node) {
+		for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
+			h, ok := n.(*ast.Heading)
+			if !ok || h.Level > 2 || h.Lines().Len() == 0 {
+				continue
+			}
+			var buf bytes.Buffer
+			if err := md.Renderer().Render(&buf, []byte(s), h); err != nil {
+				continue
+			}
+			title := linkText(buf.String())
+			if title == "" {
+				continue
+			}
+			id := "h-" + itoa(r.fileIndex) + "-" + itoa(len(r.headings))
+			h.SetAttributeString("id", []byte(id))
+			r.headings = append(r.headings, headingView{
+				Level:  h.Level,
+				Anchor: id,
+				HTML:   title,
+				Line:   line + strings.Count(s[:h.Lines().At(0).Start], "\n"),
+			})
+		}
+	})
+}
+
+// sections returns the headings of the Markdown file being rendered, with what
+// is in their sections.
+func (r *renderer) sections(blocks []blockView) []headingView {
+	for i := range r.headings {
+		h := &r.headings[i]
+		end := math.MaxInt
+		for _, next := range r.headings[i+1:] {
+			if next.Level <= h.Level {
+				end = next.Line - 1
+				break
+			}
+		}
+		for _, b := range blocks {
+			if b.IsCode && h.Line <= b.Line && b.Line <= end {
+				h.Status = merge(h.Status, b.Status)
+			}
+		}
+		h.Changed = r.lines.Touches(h.Line, end)
+	}
+	return r.headings
 }
 
 // references returns the link reference definitions in a Markdown file, such
@@ -278,6 +352,9 @@ type renderer struct {
 	// refs are the link reference definitions of the file being rendered,
 	// when it is Markdown.
 	refs []parser.Reference
+	// headings are the headings found so far in the file being rendered, when
+	// it is Markdown.
+	headings []headingView
 }
 
 // Render renders the report.
@@ -348,6 +425,7 @@ func (r *renderer) file(i int, f plan.File) fileView {
 	r.lines = r.changes[f.Path]
 	r.fileIndex = i
 	r.refs = nil
+	r.headings = nil
 	fv := fileView{Anchor: anchor("file", i, path.Base(f.Path)), Path: r.rel(f.Path), Markdown: f.Markdown, Error: f.Error, Changed: r.lines != nil}
 	ctx := failCtx{file: fv.Path}
 	if f.Error != "" {
@@ -363,6 +441,9 @@ func (r *renderer) file(i int, f plan.File) fileView {
 		d, st := r.doc(*f.Doc, ctx)
 		fv.Doc = &d
 		fv.DocStatus = st
+		if f.Markdown {
+			fv.Headings = r.sections(d.Description)
+		}
 		mod := anchor("mod", i, path.Base(f.Path))
 		d.anchorExamples(mod)
 		if !f.Markdown && d.tested() {
@@ -481,6 +562,9 @@ func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
 
 func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	if b.Kind != "code" {
+		if ctx.symbol == docSymbol(true) {
+			return blockView{HTML: r.markdownText(b.Text, b.SourceLine)}
+		}
 		return blockView{HTML: r.markdown(b.Text)}
 	}
 	bv := blockView{
