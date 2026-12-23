@@ -393,7 +393,7 @@
  * ```
  *
  * - The server starts once, after type checking, however many blocks run. It
- *   does not start when no block runs.
+ *   does not start when no block runs, for example because of type errors.
  * - The examples start once {@linkcode ServerOptions.url} responds to a `GET`
  *   with a status below 500. Redirects are not followed.
  * - When the server exits before the examples have finished, or does not
@@ -571,6 +571,7 @@ import {
   createRunner,
   forEachConcurrently,
   hostRuntime,
+  mayRun,
   type Program,
   removeFiles,
   resolvePath,
@@ -826,7 +827,8 @@ async function runJobs(
     // Type check every program at once, then run them without checking.
     const typeErrors = await opts.runner.check(programs, opts.concurrency);
     // After every file is written, which a server may watch.
-    if (opts.server && programs.length > 0) {
+    const runs = programs.some((p) => mayRun(p.job, typeErrors.get(p.file)));
+    if (opts.server && runs) {
       server = await startServer(opts.server, opts.cwd);
     }
     await forEachConcurrently(programs, opts.concurrency, async (p, i) => {

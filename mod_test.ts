@@ -1001,6 +1001,11 @@ Deno.test({
         `await fetch("${url}exit").catch(() => {});`,
         "export const a = 1;",
       ),
+      "types.ts": documented(
+        "ts",
+        'const n: number = "x";',
+        "export const a = 1;",
+      ),
       "none.js": "/** No examples. */\nexport const a = 1;\n",
       "server.mjs": SERVER(port),
       "busy.mjs": SERVER(port, { status: 503 }),
@@ -1045,6 +1050,9 @@ Deno.test({
       );
       // Without anything to run, it does not start.
       assertEquals((await run("exit 1", "none.js")).summary.failed, 0);
+      // Neither does it for a block that does not run, which is reported.
+      const [failure] = (await run("exit 1", "types.ts")).failures;
+      assertStringIncludes(failure.message, "TS2322");
 
       const left = [...Deno.readDirSync(cwd)].map((e) => e.name);
       assertEquals(left.filter((n) => n.startsWith(".testscript-")), []);
@@ -1071,7 +1079,11 @@ for (const runtime of hasNode ? runtimes : []) {
       await withFiles({
         "m.js": documented(
           "js",
-          "await new Promise((r) => setTimeout(r, 3000));",
+          [
+            'import { writeFileSync } from "node:fs";',
+            'writeFileSync("ready", "");',
+            "await new Promise((r) => setTimeout(r, 3000));",
+          ].join("\n"),
           "export const a = 1;",
         ),
         "server.mjs": SERVER(port, { child: true }),
@@ -1083,7 +1095,11 @@ for (const runtime of hasNode ? runtimes : []) {
           "await testscript({",
           '  paths: ["m.js"],',
           '  output: "",',
-          `  server: { command: "node server.mjs; exit $?", url: "http://127.0.0.1:${port}/" },`,
+          `  runtimeFlags: ${
+            JSON.stringify(runtime === "deno" ? ["--allow-write"] : [])
+          },`,
+          // Less than one request may take, so that the time left counts.
+          `  server: { command: "node server.mjs; exit $?", url: "http://127.0.0.1:${port}/", timeoutMs: 4900 },`,
           "});",
         ].join("\n"),
       }, async (cwd) => {
@@ -1093,19 +1109,31 @@ for (const runtime of hasNode ? runtimes : []) {
             args: [...runtime === "deno" ? ["run", "-A"] : [], "main.mjs"],
             cwd,
             stdout: "null",
-            stderr: "null",
+            stderr: "inherit",
           },
         ).spawn();
-        let pids: string[] = [];
-        while (pids.length < 2) {
-          await new Promise((r) => setTimeout(r, 50));
-          pids = await Deno.readTextFile(`${cwd}/pids`)
-            .then((s) => s.split(" "), () => []);
+        let exited = false;
+        const status = child.status.finally(() => exited = true);
+        try {
+          // The example runs once the server is ready.
+          const ready = async () =>
+            await Deno.stat(`${cwd}/ready`).then(() => true, () => false);
+          const deadline = performance.now() + 20_000;
+          while (!await ready()) {
+            assert(!exited, "it exited before the example ran");
+            assertLess(performance.now(), deadline, "the example did not run");
+            await new Promise((r) => setTimeout(r, 50));
+          }
+          const pids = (await Deno.readTextFile(`${cwd}/pids`)).split(" ");
+          assertEquals(await Promise.all(pids.map(runs)), [true, true]);
+          child.kill("SIGINT");
+          assertEquals((await status).signal, "SIGINT");
+          assertEquals(await Promise.all(pids.map(runs)), [false, false]);
+        } finally {
+          // SIGTERM, so that it stops the server.
+          if (!exited) child.kill("SIGTERM");
+          await status;
         }
-        assertEquals(await Promise.all(pids.map(runs)), [true, true]);
-        child.kill("SIGINT");
-        assertEquals((await child.status).signal, "SIGINT");
-        assertEquals(await Promise.all(pids.map(runs)), [false, false]);
       });
     },
   });

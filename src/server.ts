@@ -77,9 +77,11 @@ export function isReady(status: number): boolean {
 /** The status `url` responds with, or why it does not respond. */
 async function request(url: string, ms: number): Promise<number | string> {
   try {
+    // Node.js takes only integers.
+    const timeout = Math.ceil(Math.min(ms, REQUEST_MS));
     const res = await fetch(url, {
       redirect: "manual",
-      signal: AbortSignal.timeout(Math.max(1, Math.min(ms, REQUEST_MS))),
+      signal: AbortSignal.timeout(timeout),
     });
     await res.body?.cancel();
     return res.status;
