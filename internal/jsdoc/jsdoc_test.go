@@ -105,7 +105,7 @@ func TestSingleLine(t *testing.T) {
 func TestParseMarkdown(t *testing.T) {
 	c := ParseMarkdown("# Title\r\n\r\n@askua is no tag.\r\n\r\n```test\r\nadd(1): 2\r\n```\r\n\r\n````md\r\n```ts\r\nx\r\n```\r\n````\r\n")
 	want := []Block{
-		{Kind: "text", Text: "# Title\n\n@askua is no tag.", Line: 0},
+		{Kind: "text", Text: "# Title\n\n@askua is no tag.", Line: 0, Headings: []int{0}},
 		{Kind: "code", Text: "add(1): 2", Info: "test", Lang: "test", Attrs: []string{}, Line: 5},
 		{Kind: "code", Text: "```ts\nx\n```", Info: "md", Lang: "md", Attrs: []string{}, Line: 9},
 	}
@@ -144,5 +144,16 @@ func TestParseMarkdownFences(t *testing.T) {
 		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("%s: got %#v, want %#v", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestParseMarkdownHeadings(t *testing.T) {
+	src := "\n# A\n\n- b\n\n  ```ts\n  x\n  ```\n\n  ## In a list\n\n> ## In a quote\n\nC\n---\n\n```ts\n## code\n```\n## D\n"
+	var got [][]int
+	for _, b := range ParseMarkdown(src).Description.Blocks {
+		got = append(got, b.Headings)
+	}
+	if want := [][]int{{0}, nil, {4}, nil, {0}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("headings = %v, want %v", got, want)
 	}
 }

@@ -165,6 +165,16 @@ func writePage(p pageView) string {
 			w.navExamples(f.Doc.Examples)
 			w.raw("</li>\n")
 		}
+		if slices.ContainsFunc(f.Headings, func(h headingView) bool { return h.HTML != "" }) {
+			w.raw(`<li class="sym`, itemClass(f.DocStatus, f.Doc.Changed), `">`, "\n<ul class=\"examples\">\n")
+			for _, h := range f.Headings {
+				if h.HTML == "" {
+					continue
+				}
+				w.navExample(" h"+itoa(h.Level)+changedClass(h.Changed), h.Status, h.Anchor, h.HTML)
+			}
+			w.raw("</ul></li>\n")
+		}
 		for _, s := range f.Symbols {
 			w.navItem(s.Name, s.Anchor, s.Status, s.Changed, s.Doc.Examples)
 		}
@@ -227,6 +237,7 @@ func (w *writer) navItem(name, anchor, status string, changed bool, examples []t
 	w.dot(status)
 	w.raw(`<a href="#`, w.attr(anchor), `">`)
 	w.text(name)
+	w.linkStatus(status)
 	w.raw("</a>")
 	w.navExamples(examples)
 	w.raw("</li>\n")
@@ -253,15 +264,32 @@ func (w *writer) navExamples(examples []tagView) {
 		if t.Anchor == "" {
 			continue
 		}
-		w.raw("<li", classAttr(changedClass(t.Changed || anyChanged(t.Blocks))), ">")
-		w.dot(t.status())
-		w.raw(`<a href="#`, w.attr(t.Anchor), `">`, linkText(t.HeadHTML), "</a></li>\n")
+		w.navExample(changedClass(t.Changed || anyChanged(t.Blocks)), t.status(), t.Anchor, linkText(t.HeadHTML))
 	}
 	w.raw("</ul>")
 }
 
+// navExample writes the link to an example, or to a heading of a Markdown
+// file. classes start with a space, as for classAttr.
+func (w *writer) navExample(classes, status, anchor, titleHTML string) {
+	w.raw("<li", classAttr(classes), ">")
+	w.dot(status)
+	w.raw(`<a href="#`, w.attr(anchor), `">`, titleHTML)
+	w.linkStatus(status)
+	w.raw("</a></li>\n")
+}
+
+// linkStatus writes the status as text in a link of the index, for screen
+// readers: the dot shows it only by its color.
+func (w *writer) linkStatus(status string) {
+	if status != "" {
+		w.raw(`<span class="sr-only">, `, statusLabel(status), "</span>")
+	}
+}
+
 // linkText makes rendered markdown the text of a link: it keeps only the tags
-// that style text, as a link cannot have links or blocks in it.
+// that style text, as a link cannot have links or blocks in it. An image
+// becomes its alternative text.
 func linkText(h string) string {
 	var b strings.Builder
 	for {
@@ -274,6 +302,12 @@ func linkText(h string) string {
 		switch strings.TrimPrefix(tag, "/") {
 		case "code", "em", "strong", "del":
 			b.WriteString("<" + tag + ">")
+		default:
+			if strings.HasPrefix(tag, "img ") {
+				_, alt, _ := strings.Cut(tag, ` alt="`)
+				alt, _, _ = strings.Cut(alt, `"`)
+				b.WriteString(alt)
+			}
 		}
 		h = after
 	}

@@ -45,6 +45,10 @@ type Block struct {
 	// Line is the 0-based line within the comment where the block's content
 	// starts.
 	Line int `json:"line"`
+	// Headings are the lines, from 0 at the start of Text, of the headings
+	// of a Markdown file in this text. Those in lists and quotes are left out:
+	// Text alone does not always tell, as a list may be cut by a code block.
+	Headings []int `json:"headings,omitempty"`
 }
 
 // HasAttr reports whether the code block's info string carries attr.
