@@ -14,23 +14,35 @@ import process from "node:process";
  */
 export interface ServerOptions {
   /**
-   * The command that starts the server, run by the shell in the working
-   * directory. It must keep running until it is stopped.
+   * The command that starts the server, such as `deno task dev`. The shell
+   * runs it in the working directory, so that `&&` and variables work, with
+   * the environment of testscript.
+   *
+   * It must keep running until it is stopped: one that starts the server in
+   * the background and exits, such as `docker compose up -d`, is an error.
    */
   command: string;
   /**
-   * An `http:` or `https:` URL. The examples start once it responds with a
-   * status below 500.
+   * The `http:` or `https:` URL that tells whether the server is ready, such
+   * as `http://localhost:4000/health`. The examples start once a `GET` of it
+   * responds with a status below 500. So 404 counts too: check the path.
+   *
+   * The examples do not get it: they have the URLs they call themselves.
    */
   url: string;
   /**
-   * Use a server that already responds at `url`, and leave it running
-   * afterwards. Defaults to `false`: such a server is an error.
+   * What to do when something responds at `url` already. By default, `false`,
+   * it is an error, as the examples might test an old version. With `true` that
+   * server is used, `command` does not run, and it is left running afterwards.
+   *
+   * `!process.env.CI` uses the server you are developing with, but always
+   * starts a new one in CI.
    */
   reuseExisting?: boolean;
   /**
-   * Time limit for the server to respond in milliseconds. Defaults to
-   * 60 000.
+   * How long the server may take until it is ready, in milliseconds. Defaults
+   * to 60 000. After that it is stopped, and the run rejects with the end of
+   * its output.
    */
   timeoutMs?: number;
 }
