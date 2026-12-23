@@ -878,6 +878,239 @@ Deno.test("concurrency must be a positive integer", async () => {
   }
 });
 
+/**
+ * A server that responds at `/` with `status`, and at `/exit` exits. It
+ * prints its pid, and starts a process of its own when `child` is set.
+ */
+const SERVER = (port: number, { status = 200, child = false } = {}) =>
+  [
+    'import { spawn } from "node:child_process";',
+    'import { createServer } from "node:http";',
+    'import { writeFileSync } from "node:fs";',
+    child
+      ? 'const { pid } = spawn("sleep", ["30"], { stdio: "ignore" });'
+      : "const pid = 0;",
+    'writeFileSync("pids", `${process.pid} ${pid}`);',
+    'console.log("starting");',
+    "createServer((req, res) => {",
+    '  if (req.url === "/exit") { console.error("bye"); process.exit(3); }',
+    `  res.writeHead(${status}).end("hello");`,
+    `}).listen(${port}, "127.0.0.1");`,
+  ].join("\n");
+
+/** A port that nothing listens on. */
+function freePort(): number {
+  const listener = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+  const { port } = listener.addr;
+  listener.close();
+  return port;
+}
+
+/** Whether a process runs. A zombie does not. */
+async function runs(pid: string): Promise<boolean> {
+  const ps = await new Deno.Command("ps", {
+    args: ["-o", "stat=", "-p", pid],
+  }).output();
+  return /^[^Z]/.test(new TextDecoder().decode(ps.stdout).trim());
+}
+
+/** An example that prints what the server at `url` responds with. */
+const fetches = (url: string, name: string) =>
+  documented(
+    "js",
+    `console.log(await (await fetch("${url}")).text());`,
+    `export const ${name} = 1;`,
+  );
+
+for (const runtime of hasNode ? runtimes : []) {
+  const options = {
+    output: "",
+    ...runtimeOptions(runtime),
+    runtimeFlags: runtime === "deno" ? ["--allow-net"] : [],
+  };
+
+  Deno.test({
+    name: `a server runs during the examples (${runtime})`,
+    ignore: Deno.build.os === "windows",
+    async fn() {
+      const port = freePort();
+      const url = `http://127.0.0.1:${port}/`;
+      await withFiles({
+        "m.js": fetches(url, "a") + fetches(url, "b"),
+        "server.mjs": SERVER(port, { status: 404, child: true }),
+      }, async (cwd) => {
+        const stdout: string[] = [];
+        const report = await testscript({
+          ...options,
+          cwd,
+          paths: ["m.js"],
+          // The shell starts the server, and does not become it.
+          server: { command: "node server.mjs; exit $?", url },
+          onResult: (_, r) => stdout.push(r.stdout),
+        });
+        assertEquals(report.failures, []);
+        assertEquals(stdout, ["hello\n", "hello\n"]);
+        const pids = (await Deno.readTextFile(`${cwd}/pids`)).split(" ");
+        assertEquals(await Promise.all(pids.map(runs)), [false, false]);
+      });
+    },
+  });
+}
+
+Deno.test({
+  name: "a server that is already running",
+  async fn() {
+    let status = 200;
+    const running = Deno.serve(
+      { hostname: "127.0.0.1", port: 0, onListen() {} },
+      () => new Response("hello", { status }),
+    );
+    const url = `http://127.0.0.1:${running.addr.port}/`;
+    try {
+      await withFiles({ "m.js": fetches(url, "a") }, async (cwd) => {
+        const run = (reuseExisting?: boolean) =>
+          testscript({
+            cwd,
+            output: "",
+            runtimeFlags: ["--allow-net"],
+            server: { command: "echo started > started", url, reuseExisting },
+          });
+        await assertRejects(() => run(), Error, "already running");
+        assertEquals((await run(true)).failures, []);
+        assertEquals(await (await fetch(url)).text(), "hello", "stopped");
+        status = 503;
+        await assertRejects(() => run(true), Error, "responds with 503");
+        await assertRejects(() => Deno.stat(`${cwd}/started`));
+      });
+    } finally {
+      await running.shutdown();
+    }
+  },
+});
+
+Deno.test({
+  name: "a server that fails, fails the run with its output",
+  ignore: !hasNode || Deno.build.os === "windows",
+  async fn() {
+    const port = freePort();
+    const url = `http://127.0.0.1:${port}/`;
+    await withFiles({
+      "m.js": fetches(url, "a"),
+      "exit.js": documented(
+        "js",
+        `await fetch("${url}exit").catch(() => {});`,
+        "export const a = 1;",
+      ),
+      "none.js": "/** No examples. */\nexport const a = 1;\n",
+      "server.mjs": SERVER(port),
+      "busy.mjs": SERVER(port, { status: 503 }),
+    }, async (cwd) => {
+      let ran = 0;
+      const run = (command: string, path = "m.js", timeoutMs?: number) =>
+        testscript({
+          cwd,
+          paths: [path],
+          output: "",
+          runtimeFlags: ["--allow-net"],
+          server: { command, url, timeoutMs },
+          onResult: () => ran++,
+        });
+      const fails = async (message: RegExp, ...args: Parameters<typeof run>) =>
+        assertMatch(
+          (await assertRejects(() => run(...args), Error)).message,
+          message,
+        );
+
+      await fails(
+        /^testscript: the server exited with code 4\n.*:\noops$/,
+        "echo oops >&2; exit 4",
+      );
+      await fails(
+        /within 1500 ms \(status 503\)\n.*:\nstarting$/,
+        "node busy.mjs",
+        "m.js",
+        1500,
+      );
+      await fails(
+        /within 300 ms \(.+\)\nthe server has no output$/,
+        "exec sleep 30",
+        "m.js",
+        300,
+      );
+      assertEquals(ran, 0, "an example ran without the server");
+      await fails(
+        /exited with code 3\n.*:\nstarting\nbye$/,
+        "node server.mjs",
+        "exit.js",
+      );
+      // Without anything to run, it does not start.
+      assertEquals((await run("exit 1", "none.js")).summary.failed, 0);
+
+      const left = [...Deno.readDirSync(cwd)].map((e) => e.name);
+      assertEquals(left.filter((n) => n.startsWith(".testscript-")), []);
+      await assertRejects(
+        () =>
+          testscript({
+            cwd,
+            output: "",
+            server: { command: "true", url: "localhost:1" },
+          }),
+        Error,
+        "server.url must be an HTTP URL",
+      );
+    });
+  },
+});
+
+for (const runtime of hasNode ? runtimes : []) {
+  Deno.test({
+    name: `interrupting the run stops the server (${runtime})`,
+    ignore: Deno.build.os === "windows",
+    async fn() {
+      const port = freePort();
+      await withFiles({
+        "m.js": documented(
+          "js",
+          "await new Promise((r) => setTimeout(r, 3000));",
+          "export const a = 1;",
+        ),
+        "server.mjs": SERVER(port, { child: true }),
+        "main.mjs": [
+          `import { testscript } from "${new URL(
+            "./mod.ts",
+            import.meta.url,
+          )}";`,
+          "await testscript({",
+          '  paths: ["m.js"],',
+          '  output: "",',
+          `  server: { command: "node server.mjs; exit $?", url: "http://127.0.0.1:${port}/" },`,
+          "});",
+        ].join("\n"),
+      }, async (cwd) => {
+        const child = new Deno.Command(
+          runtime === "deno" ? Deno.execPath() : "node",
+          {
+            args: [...runtime === "deno" ? ["run", "-A"] : [], "main.mjs"],
+            cwd,
+            stdout: "null",
+            stderr: "null",
+          },
+        ).spawn();
+        let pids: string[] = [];
+        while (pids.length < 2) {
+          await new Promise((r) => setTimeout(r, 50));
+          pids = await Deno.readTextFile(`${cwd}/pids`)
+            .then((s) => s.split(" "), () => []);
+        }
+        assertEquals(await Promise.all(pids.map(runs)), [true, true]);
+        child.kill("SIGINT");
+        assertEquals((await child.status).signal, "SIGINT");
+        assertEquals(await Promise.all(pids.map(runs)), [false, false]);
+      });
+    },
+  });
+}
+
 Deno.test({
   name: "the time limit covers the processes an example starts",
   ignore: !hasNode || Deno.build.os === "windows",
