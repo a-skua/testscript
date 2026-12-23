@@ -17,6 +17,8 @@
   Go のテストより読みやすく、`@module` のドキュメントに載せるには細かすぎるため。
   表そのものを Core が読むので、行が黙って消えるような壊れ方は検出できない。それは
   `internal/testblock` の Go のテストで確認する。
+- 設定の例は [CONFIGURATION.md](CONFIGURATION.md) に書く。`check:self` は `docs/` と
+  `README.md` をすべて対象にするので、実行しない例には `ignore` を付ける。
 - この文書には、利用者が知らなくてよいことを書く。
 
 ## 1. 構成
