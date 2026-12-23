@@ -2,6 +2,7 @@ package report
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -316,7 +317,7 @@ func TestModuleUsage(t *testing.T) {
 		t.Errorf("failures = %+v, want %+v", out.Failures, want)
 	}
 	for _, s := range []string{
-		`<a href="#mod-m-ts-0">Module usage</a>`,
+		`<a href="#mod-m-ts-0">Module usage<span class="sr-only">, failed</span></a>`,
 		`<div class="doc module item fail" id="mod-m-ts-0">` + "\n<h3>Module usage ",
 		`<div class="doc module item ignored">`, // no test ran: no title
 	} {
@@ -372,11 +373,11 @@ func TestExamplesInNavigation(t *testing.T) {
 	for _, s := range []string{
 		// No test block of the module ran, so that it has no title of its own.
 		`<li class="sym item pass">` + "\n" + `<ul class="examples">` + "\n" +
-			`<li><span class="dot pass" title="passed"></span><a href="#ex-mod-m-ts-0-0">Of the module</a></li>` + "\n</ul></li>\n",
+			`<li><span class="dot pass" title="passed"></span><a href="#ex-mod-m-ts-0-0">Of the module<span class="sr-only">, passed</span></a></li>` + "\n</ul></li>\n",
 		// The example without a title is left out, and a link has no links in it.
-		`<a href="#sym-f-0">f</a>` + "\n" + `<ul class="examples">` + "\n" +
-			`<li><span class="dot pass" title="passed"></span><a href="#ex-sym-f-0-0">Edges of <code>f</code> &amp; more</a></li>` + "\n" +
-			`<li class="changed"><span class="dot fail" title="failed"></span><a href="#ex-sym-f-0-2">Wrong</a></li>` + "\n" +
+		`<a href="#sym-f-0">f<span class="sr-only">, failed</span></a>` + "\n" + `<ul class="examples">` + "\n" +
+			`<li><span class="dot pass" title="passed"></span><a href="#ex-sym-f-0-0">Edges of <code>f</code> &amp; more<span class="sr-only">, passed</span></a></li>` + "\n" +
+			`<li class="changed"><span class="dot fail" title="failed"></span><a href="#ex-sym-f-0-2">Wrong<span class="sr-only">, failed</span></a></li>` + "\n" +
 			`<li><span class="dot " title=""></span><a href="#ex-sym-f-0-3">Only text</a></li>` + "\n</ul></li>\n",
 		`<div class="example-title" id="ex-mod-m-ts-0-0">Of the module</div>`,
 		`<div class="example-title" id="ex-sym-f-0-0">`,
@@ -422,9 +423,9 @@ func TestHeadingsInNavigation(t *testing.T) {
 	for _, s := range []string{
 		`<li class="sym item fail changed">` + "\n" + `<ul class="examples">` + "\n" +
 			// The section of the title has all the others in it.
-			`<li class="h1 changed"><span class="dot fail" title="failed"></span><a href="#h-0-0">The <code>f</code> guide</a></li>` + "\n" +
-			`<li class="h2"><span class="dot pass" title="passed"></span><a href="#h-0-1">Right</a></li>` + "\n" +
-			`<li class="h2 changed"><span class="dot fail" title="failed"></span><a href="#h-0-2">Wrong &amp; more</a></li>` + "\n" +
+			`<li class="h1 changed"><span class="dot fail" title="failed"></span><a href="#h-0-0">The <code>f</code> guide<span class="sr-only">, failed</span></a></li>` + "\n" +
+			`<li class="h2"><span class="dot pass" title="passed"></span><a href="#h-0-1">Right<span class="sr-only">, passed</span></a></li>` + "\n" +
+			`<li class="h2 changed"><span class="dot fail" title="failed"></span><a href="#h-0-2">Wrong &amp; more<span class="sr-only">, failed</span></a></li>` + "\n" +
 			`<li class="h2"><span class="dot " title=""></span><a href="#h-0-3">Text only</a></li>` + "\n</ul></li>\n",
 		`<h1 id="h-0-0">The <code>f</code> <a href="https://example.com">guide</a></h1>`,
 		`<h2 id="h-0-2">Wrong &amp; more</h2>`,
@@ -434,6 +435,67 @@ func TestHeadingsInNavigation(t *testing.T) {
 	} {
 		if !strings.Contains(out.Content, s) {
 			t.Errorf("HTML lacks %q", s)
+		}
+	}
+}
+
+func TestHeadingSections(t *testing.T) {
+	const text = "## A\n\n```ts\n1;\n```\n\n" + // line 1
+		"- b\n\n  ```ts\n  2;\n  ```\n\n  ## In a list\n\n```ts\n3;\n```\n\n" + // line 7
+		"## ![Set & up](a.svg)\n\n```ts\n4;\n```\n\n" + // line 19
+		"## ![](b.svg)\n\n```ts\n5;\n```\n\n" + // line 25
+		"## C\n" // line 31
+	p := plan.Build([]plan.Input{{Path: "/w/a.md", Text: text}})
+	// The third block, after the list, and the one below no title fail.
+	results := []Result{{ID: "job1"}, {ID: "job2"}, {ID: "job3", Code: 1}, {ID: "job4"}, {ID: "job5", Code: 1}}
+	index := func(diff string) (string, string) {
+		out, err := Render(p, results, Meta{Root: "/w"}, Options{Diff: diff})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, nav, _ := strings.Cut(out.Content, "<nav>")
+		nav, _, _ = strings.Cut(nav, "</nav>")
+		return nav, out.Content
+	}
+
+	nav, _ := index("")
+	for _, s := range []string{
+		`<a href="#h-0-0">A<span class="sr-only">, failed</span></a>`,
+		`<a href="#h-0-1">Set &amp; up<span class="sr-only">, passed</span></a>`,
+		`<a href="#h-0-3">C</a>`,
+	} {
+		if !strings.Contains(nav, s) {
+			t.Errorf("index lacks %q:\n%s", s, nav)
+		}
+	}
+	if n := strings.Count(nav, `<li class="h2">`); n != 3 {
+		t.Errorf("%d headings, want 3:\n%s", n, nav)
+	}
+
+	for _, tt := range []struct {
+		name, diff string
+		want       []string // the anchors of the changed headings
+	}{
+		{"removed before a heading", "@@ -19,2 +18,0 @@\n-x\n-\n", []string{"h-0-0"}},
+		{"replaced heading", "@@ -19 +19 @@\n-## B\n+## X\n", []string{"h-0-1"}},
+		{"blank line in no block", "@@ -17,0 +18 @@\n+\n", []string{"h-0-0"}},
+		{"removed at the end", "@@ -32 +31,0 @@\n-x\n", []string{"h-0-3"}},
+	} {
+		nav, content := index("+++ a.md\n" + tt.diff)
+		var got []string
+		for _, l := range strings.Split(nav, "\n") {
+			if strings.HasPrefix(l, `<li class="h2 changed">`) {
+				_, id, _ := strings.Cut(l, `href="#`)
+				id, _, _ = strings.Cut(id, `"`)
+				got = append(got, id)
+			}
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%s: changed = %v, want %v", tt.name, got, tt.want)
+		}
+		// The filter of changes must not hide the document of such a heading.
+		if !strings.Contains(content, `<div class="doc module item fail changed">`) || !strings.Contains(content, `<span class="badge changed">1 changed</span>`) {
+			t.Errorf("%s: the document is not marked", tt.name)
 		}
 	}
 }

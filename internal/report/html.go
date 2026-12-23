@@ -165,9 +165,12 @@ func writePage(p pageView) string {
 			w.navExamples(f.Doc.Examples)
 			w.raw("</li>\n")
 		}
-		if len(f.Headings) > 0 {
+		if slices.ContainsFunc(f.Headings, func(h headingView) bool { return h.HTML != "" }) {
 			w.raw(`<li class="sym`, itemClass(f.DocStatus, f.Doc.Changed), `">`, "\n<ul class=\"examples\">\n")
 			for _, h := range f.Headings {
+				if h.HTML == "" {
+					continue
+				}
 				w.navExample(" h"+itoa(h.Level)+changedClass(h.Changed), h.Status, h.Anchor, h.HTML)
 			}
 			w.raw("</ul></li>\n")
@@ -234,6 +237,7 @@ func (w *writer) navItem(name, anchor, status string, changed bool, examples []t
 	w.dot(status)
 	w.raw(`<a href="#`, w.attr(anchor), `">`)
 	w.text(name)
+	w.linkStatus(status)
 	w.raw("</a>")
 	w.navExamples(examples)
 	w.raw("</li>\n")
@@ -270,11 +274,22 @@ func (w *writer) navExamples(examples []tagView) {
 func (w *writer) navExample(classes, status, anchor, titleHTML string) {
 	w.raw("<li", classAttr(classes), ">")
 	w.dot(status)
-	w.raw(`<a href="#`, w.attr(anchor), `">`, titleHTML, "</a></li>\n")
+	w.raw(`<a href="#`, w.attr(anchor), `">`, titleHTML)
+	w.linkStatus(status)
+	w.raw("</a></li>\n")
+}
+
+// linkStatus writes the status as text in a link of the index, for screen
+// readers: the dot shows it only by its color.
+func (w *writer) linkStatus(status string) {
+	if status != "" {
+		w.raw(`<span class="sr-only">, `, statusLabel(status), "</span>")
+	}
 }
 
 // linkText makes rendered markdown the text of a link: it keeps only the tags
-// that style text, as a link cannot have links or blocks in it.
+// that style text, as a link cannot have links or blocks in it. An image
+// becomes its alternative text.
 func linkText(h string) string {
 	var b strings.Builder
 	for {
@@ -287,6 +302,12 @@ func linkText(h string) string {
 		switch strings.TrimPrefix(tag, "/") {
 		case "code", "em", "strong", "del":
 			b.WriteString("<" + tag + ">")
+		default:
+			if strings.HasPrefix(tag, "img ") {
+				_, alt, _ := strings.Cut(tag, ` alt="`)
+				alt, _, _ = strings.Cut(alt, `"`)
+				b.WriteString(alt)
+			}
 		}
 		h = after
 	}

@@ -499,8 +499,8 @@
  * The index of the HTML report lists the declarations of each file and, under
  * each, the titles of its `@example` tags with the status of their examples,
  * so that it shows what is tested. An `@example` without a title is not
- * listed. For a Markdown file, it lists the headings of levels 1 and 2 with
- * the status of the examples in their sections.
+ * listed. For a Markdown file, it lists the headings of levels 1 and 2, except
+ * those in lists and quotes, with the status of the examples in their sections.
  *
  * The HTML report can be read a part at a time: the filters in the summary
  * show only the declarations and module comments with a label, and the files

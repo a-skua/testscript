@@ -30,6 +30,7 @@ func ParseMarkdown(source string) Comment {
 	var sec Section
 	next := 0                  // the first line that is in no block yet
 	indented := map[int]bool{} // the lines on which indented code starts
+	var headings []int         // the lines of the headings that are in no block yet
 	flushText := func(end int) {
 		for next < end && strings.TrimSpace(lines[next]) == "" {
 			next++
@@ -43,10 +44,20 @@ func ParseMarkdown(source string) Comment {
 			// must not become indented code.
 			s = strings.TrimLeft(s, " \t")
 		}
-		sec.Blocks = append(sec.Blocks, Block{Kind: "text", Text: s, Line: next})
+		b := Block{Kind: "text", Text: s, Line: next}
+		for len(headings) > 0 && headings[0] < end {
+			b.Headings = append(b.Headings, headings[0]-next)
+			headings = headings[1:]
+		}
+		sec.Blocks = append(sec.Blocks, b)
 	}
 
 	root := goldmark.DefaultParser().Parse(text.NewReader(src))
+	for n := root.FirstChild(); n != nil; n = n.NextSibling() {
+		if n.Kind() == ast.KindHeading && n.Lines().Len() > 0 {
+			headings = append(headings, lineAt(n.Lines().At(0).Start))
+		}
+	}
 	_ = ast.Walk(root, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
 			return ast.WalkContinue, nil

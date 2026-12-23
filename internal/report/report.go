@@ -215,7 +215,9 @@ type fileView struct {
 type headingView struct {
 	Level  int
 	Anchor string
-	HTML   string
+	// HTML is the title. The index leaves out a heading without one, but its
+	// section is still one of its own.
+	HTML string
 	// Line is the line of the heading in the file.
 	Line int
 	// Status is the status of the examples in the section.
@@ -272,21 +274,22 @@ func (r *renderer) markdown(s string) string {
 	return markdown(s, r.links.resolve(r.fileIndex), r.refs)
 }
 
-// markdownText renders text of the Markdown file being rendered, and adds its
-// headings to those of the file.
-func (r *renderer) markdownText(s string, line int) string {
+// markdownText renders a text block of the Markdown file being rendered, and
+// adds its headings to those of the file.
+func (r *renderer) markdownText(b plan.Block) string {
+	s := b.Text
 	return markdown(s, r.links.resolve(r.fileIndex), r.refs, func(doc ast.Node) {
 		for n := doc.FirstChild(); n != nil; n = n.NextSibling() {
 			h, ok := n.(*ast.Heading)
 			if !ok || h.Level > 2 || h.Lines().Len() == 0 {
 				continue
 			}
-			var buf bytes.Buffer
-			if err := md.Renderer().Render(&buf, []byte(s), h); err != nil {
+			line := strings.Count(s[:h.Lines().At(0).Start], "\n")
+			if !slices.Contains(b.Headings, line) {
 				continue
 			}
-			title := linkText(buf.String())
-			if title == "" {
+			var buf bytes.Buffer
+			if err := md.Renderer().Render(&buf, []byte(s), h); err != nil {
 				continue
 			}
 			id := "h-" + itoa(r.fileIndex) + "-" + itoa(len(r.headings))
@@ -294,8 +297,8 @@ func (r *renderer) markdownText(s string, line int) string {
 			r.headings = append(r.headings, headingView{
 				Level:  h.Level,
 				Anchor: id,
-				HTML:   title,
-				Line:   line + strings.Count(s[:h.Lines().At(0).Start], "\n"),
+				HTML:   linkText(buf.String()),
+				Line:   b.SourceLine + line,
 			})
 		}
 	})
@@ -318,7 +321,10 @@ func (r *renderer) sections(blocks []blockView) []headingView {
 				h.Status = merge(h.Status, b.Status)
 			}
 		}
-		h.Changed = r.lines.Touches(h.Line, end)
+		// Lines removed right before the next heading were in this section,
+		// unless they are the old version of that heading.
+		h.Changed = r.lines.Touches(h.Line, end) ||
+			end < math.MaxInt && !r.lines.Has(end+1) && r.lines.Touches(end, end+1)
 	}
 	return r.headings
 }
@@ -443,6 +449,8 @@ func (r *renderer) file(i int, f plan.File) fileView {
 		fv.DocStatus = st
 		if f.Markdown {
 			fv.Headings = r.sections(d.Description)
+			// Such as a blank line, which is in no block.
+			d.Changed = d.Changed || slices.ContainsFunc(fv.Headings, func(h headingView) bool { return h.Changed })
 		}
 		mod := anchor("mod", i, path.Base(f.Path))
 		d.anchorExamples(mod)
@@ -563,7 +571,7 @@ func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
 func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	if b.Kind != "code" {
 		if ctx.symbol == docSymbol(true) {
-			return blockView{HTML: r.markdownText(b.Text, b.SourceLine)}
+			return blockView{HTML: r.markdownText(b)}
 		}
 		return blockView{HTML: r.markdown(b.Text)}
 	}
