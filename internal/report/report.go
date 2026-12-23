@@ -130,6 +130,17 @@ type tagView struct {
 	Blocks []blockView
 	// Changed is set when the diff changes the tag's line, with its Head.
 	Changed bool
+	// Anchor is the anchor of an example with a title. Empty otherwise.
+	Anchor string
+}
+
+// status returns the status of the tag's blocks.
+func (t tagView) status() string {
+	status := none
+	for _, b := range t.Blocks {
+		status = merge(status, b.Status)
+	}
+	return status
 }
 
 type docView struct {
@@ -154,6 +165,16 @@ func (d docView) tested() bool {
 		}
 	}
 	return tested(d.Description)
+}
+
+// anchorExamples gives the examples with a title an anchor. owner is the
+// anchor of what the comment documents.
+func (d docView) anchorExamples(owner string) {
+	for i := range d.Examples {
+		if d.Examples[i].Head != "" {
+			d.Examples[i].Anchor = "ex-" + owner + "-" + itoa(i)
+		}
+	}
 }
 
 type symbolView struct {
@@ -342,16 +363,20 @@ func (r *renderer) file(i int, f plan.File) fileView {
 		d, st := r.doc(*f.Doc, ctx)
 		fv.Doc = &d
 		fv.DocStatus = st
+		mod := anchor("mod", i, path.Base(f.Path))
+		d.anchorExamples(mod)
 		if !f.Markdown && d.tested() {
-			fv.UsageAnchor = anchor("mod", i, path.Base(f.Path))
+			fv.UsageAnchor = mod
 		}
 		fv.Status = merge(fv.Status, st)
 	}
 	for j, s := range f.Symbols {
 		ctx.symbol = s.Name
 		d, st := r.doc(s.Doc, ctx)
+		sym := symbolAnchor(i, j, s.Name)
+		d.anchorExamples(sym)
 		fv.Symbols = append(fv.Symbols, symbolView{
-			Anchor:    symbolAnchor(i, j, s.Name),
+			Anchor:    sym,
 			Name:      s.Name,
 			Kind:      s.Kind,
 			Exported:  s.Exported,

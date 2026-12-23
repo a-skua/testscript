@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 
 	"github.com/a-skua/testscript/internal/extract"
@@ -157,10 +158,15 @@ func writePage(p pageView) string {
 		w.text(f.Path)
 		w.raw("</a></li>\n")
 		if f.UsageAnchor != "" {
-			w.navItem(usageTitle, f.UsageAnchor, f.DocStatus, f.Doc.Changed)
+			w.navItem(usageTitle, f.UsageAnchor, f.DocStatus, f.Doc.Changed, f.Doc.Examples)
+		} else if f.Doc != nil && titled(f.Doc.Examples) {
+			// The module comment has no title to list its examples under.
+			w.raw(`<li class="sym`, itemClass(f.DocStatus, f.Doc.Changed), `">`)
+			w.navExamples(f.Doc.Examples)
+			w.raw("</li>\n")
 		}
 		for _, s := range f.Symbols {
-			w.navItem(s.Name, s.Anchor, s.Status, s.Changed)
+			w.navItem(s.Name, s.Anchor, s.Status, s.Changed, s.Doc.Examples)
 		}
 	}
 	w.raw("</ul>\n</nav>\n<main>\n")
@@ -215,11 +221,62 @@ func writePage(p pageView) string {
 // usageTitle is the title of a module comment with test blocks.
 const usageTitle = "Module usage"
 
-// navItem writes the link to an item of a file.
-func (w *writer) navItem(name, anchor, status string, changed bool) {
-	w.raw(`<li class="sym`, itemClass(status, changed), `"><span class="dot `, status, `" title="`, statusLabel(status), `"></span><a href="#`, w.attr(anchor), `">`)
+// navItem writes the link to an item of a file, and to its examples.
+func (w *writer) navItem(name, anchor, status string, changed bool, examples []tagView) {
+	w.raw(`<li class="sym`, itemClass(status, changed), `">`)
+	w.dot(status)
+	w.raw(`<a href="#`, w.attr(anchor), `">`)
 	w.text(name)
-	w.raw("</a></li>\n")
+	w.raw("</a>")
+	w.navExamples(examples)
+	w.raw("</li>\n")
+}
+
+func (w *writer) dot(status string) {
+	w.raw(`<span class="dot `, status, `" title="`, statusLabel(status), `"></span>`)
+}
+
+// titled reports whether one of the examples has a title.
+func titled(examples []tagView) bool {
+	return slices.ContainsFunc(examples, func(t tagView) bool { return t.Anchor != "" })
+}
+
+// navExamples writes the links to the examples with a title, so that the
+// navigation shows what is tested. They are not items: the filters show them
+// with what they belong to, as they do in the report.
+func (w *writer) navExamples(examples []tagView) {
+	if !titled(examples) {
+		return
+	}
+	w.raw("\n<ul class=\"examples\">\n")
+	for _, t := range examples {
+		if t.Anchor == "" {
+			continue
+		}
+		w.raw("<li", classAttr(changedClass(t.Changed || anyChanged(t.Blocks))), ">")
+		w.dot(t.status())
+		w.raw(`<a href="#`, w.attr(t.Anchor), `">`, linkText(t.HeadHTML), "</a></li>\n")
+	}
+	w.raw("</ul>")
+}
+
+// linkText makes rendered markdown the text of a link: it keeps only the tags
+// that style text, as a link cannot have links or blocks in it.
+func linkText(h string) string {
+	var b strings.Builder
+	for {
+		text, rest, ok := strings.Cut(h, "<")
+		b.WriteString(text)
+		if !ok {
+			return strings.TrimSpace(b.String())
+		}
+		tag, after, _ := strings.Cut(rest, ">")
+		switch strings.TrimPrefix(tag, "/") {
+		case "code", "em", "strong", "del":
+			b.WriteString("<" + tag + ">")
+		}
+		h = after
+	}
 }
 
 func (w *writer) file(f fileView) {
@@ -293,7 +350,7 @@ func (w *writer) doc(d docView) {
 		w.raw("<h4>Examples</h4>\n")
 		for _, t := range d.Examples {
 			if t.Head != "" {
-				w.raw(`<div class="example-title`, changedClass(t.Changed), `">`)
+				w.raw(`<div class="example-title`, changedClass(t.Changed), `" id="`, w.attr(t.Anchor), `">`)
 				w.raw(t.HeadHTML)
 				w.raw("</div>\n")
 			}
