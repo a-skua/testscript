@@ -1,0 +1,167 @@
+# 設定の例 (CONFIGURATION)
+
+よく使う設定の例。`ts` の例はすべて `deno task check:self` で実行して確かめている。
+各オプションの意味は [JSR のドキュメント](https://jsr.io/@askua/testscript/doc)
+（仕様）を参照。
+
+## 設定の置き場所
+
+設定ファイルはまだない（[#30](https://github.com/a-skua/testscript/issues/30)）。
+次のどちらかに書く。
+
+| 置き場所 | 向いている場合 |
+| --- | --- |
+| タスク（`deno.json` / `package.json`）から CLI を呼ぶ | オプションが少ない |
+| `testscript()` を呼ぶスクリプト | `server` を使う、条件で設定を変える、結果を加工する |
+
+`server` はコマンドラインから指定できないので、スクリプトに書く。
+
+## タスクから呼ぶ
+
+Deno では `deno.json` に書く。`--` の後は、例を実行する `deno run` に渡る。
+
+```jsonc
+{
+  "tasks": {
+    "doc": "deno run -A jsr:@askua/testscript/cli src README.md -- --allow-read"
+  }
+}
+```
+
+Node.js では `package.json` に書く。`"type": "module"` と TypeScript が必要。
+
+```jsonc
+{
+  "type": "module",
+  "scripts": {
+    "doc": "node node_modules/@askua/testscript/cli.js src README.md"
+  }
+}
+```
+
+## スクリプトに書く
+
+`testscript()` は例が失敗しても reject しない。CI で失敗させるには、終了コードを
+自分で設定する。
+
+```ts
+import process from "node:process";
+import { testscript } from "@askua/testscript";
+
+const { summary, failures } = await testscript({
+  paths: ["example/math.ts", "example/math.md"],
+  output: "", // レポートを書かない。省略すると test.html
+  title: "math",
+  timeoutMs: 10_000, // 1 つの例の制限時間
+});
+
+for (const f of failures) console.error(`${f.file}:${f.line} ${f.message}`);
+console.log(summary.failed);
+if (summary.failed > 0) process.exitCode = 1;
+```
+
+## 例に権限を与える
+
+Deno では、例は権限なしで動く。必要な権限だけを `runtimeFlags` で与える。
+
+```ts
+import process from "node:process";
+import { testscript } from "@askua/testscript";
+
+const { summary } = await testscript({
+  paths: ["example/math.ts"],
+  output: "",
+  runtimeFlags: ["--allow-read=example", "--allow-env=HOME"],
+});
+console.log(summary.failed);
+if (summary.failed > 0) process.exitCode = 1;
+```
+
+Node.js では権限の制限はなく、`runtimeFlags` は `node` のフラグになる。
+
+## サーバーを起動してから実行する
+
+API のドキュメントの例を、起動したサーバーに対して実行する。動く例は
+[example/server](../example/server) にあり、次のように実行できる。
+
+```sh
+deno run -A example/server/testscript.ts
+```
+
+```ts
+import process from "node:process";
+import { testscript } from "@askua/testscript";
+
+const { summary, failures } = await testscript({
+  cwd: "example/server",
+  paths: ["api.md"],
+  output: "",
+  runtimeFlags: ["--allow-net=127.0.0.1:4321"],
+  server: {
+    command: "deno run --allow-net=127.0.0.1:4321 server.ts",
+    url: "http://127.0.0.1:4321/health",
+    reuseExisting: !process.env.CI,
+    timeoutMs: 30_000,
+  },
+});
+console.log(summary.passed, failures);
+if (summary.failed > 0) process.exitCode = 1;
+```
+
+- `command` は `cwd` で実行される。終了せずに動き続けるコマンドにする。例えば
+  `docker compose up` は使えるが、すぐに終わる `docker compose up -d` は使えない。
+- `url` は 500 未満を返せば準備完了になる。404 も含むので、パスの間違いに注意する。
+- `reuseExisting: !process.env.CI` にすると、手元では起動済みの開発サーバーを使い、
+  CI では必ず新しく起動する。
+- 例は並列に動く。同じデータを書き換える例があるなら `concurrency: 1` にする。
+- テストデータの準備は `command` に含める（例: `"npm run seed && npm run dev"`）。
+
+## 結果を JSON で受け取る
+
+`format: "json"` にすると、ツールや AI エージェントで扱いやすい。
+
+```ts
+import process from "node:process";
+import { testscript } from "@askua/testscript";
+
+const { content } = await testscript({
+  paths: ["example/math.ts"],
+  format: "json",
+  output: "",
+});
+const report = JSON.parse(content);
+console.log(report.status, report.summary);
+if (report.summary.failed > 0) process.exitCode = 1;
+```
+
+CLI では、出力先を `.json` にするだけでよい。
+
+```sh
+deno run -A jsr:@askua/testscript/cli -o test.json src
+```
+
+## GitHub Actions で PR の変更に印を付ける
+
+`pull_request` では、マージ後のコミットが checkout される。その 1 つ目の親がベース
+なので、`git diff HEAD^1 HEAD` が PR の変更になる。
+
+```yaml
+name: Report
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2 # ベースのコミットも取得する
+      - uses: denoland/setup-deno@v2
+      - run: git diff HEAD^1 HEAD | deno run -A jsr:@askua/testscript/cli --diff - -o test.html src
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }} # 例が失敗してもレポートを残す
+        with:
+          name: test-report
+          path: test.html
+```

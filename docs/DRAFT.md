@@ -15,13 +15,13 @@ e.g. `test`と実行したら，`test.html`が生成される
 1. `js` (JavaScript)
 2. `ts` (TypeScript)
 3. `test` (引数と戻り値を列挙したもの
-   ```ts
+   ```ts ignore
    function foo(a: number, b: number): number {
      return a + b;
    }
    ```
    このような関数があった場合，次のようなコードブロックをテストとして受け入れる
-   ```test
+   ```test ignore
    (1, 2): 3
    (3, 4): 7
    ```
