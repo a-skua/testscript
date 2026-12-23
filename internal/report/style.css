@@ -397,6 +397,26 @@ dl.params dd p {
   color: var(--fail);
 }
 
+/* Tables of Markdown. */
+table:not(.cases) {
+  /* A wide table scrolls. */
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 12px 0;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+table:not(.cases) :is(th, td) {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  vertical-align: top;
+}
+table:not(.cases) th {
+  background: var(--code-bg);
+}
+
 table.cases {
   width: 100%;
   border-collapse: collapse;
