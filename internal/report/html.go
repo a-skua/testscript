@@ -161,7 +161,7 @@ func writePage(p pageView) string {
 			w.navItem(usageTitle, f.UsageAnchor, f.DocStatus, f.Doc.Changed, f.Doc.Examples)
 		} else if f.Doc != nil && titled(f.Doc.Examples) {
 			// The module comment has no title to list its examples under.
-			w.raw(`<li class="sym`, itemClass(f.DocStatus, false), `">`)
+			w.raw(`<li class="sym`, itemClass(f.DocStatus, f.Doc.Changed), `">`)
 			w.navExamples(f.Doc.Examples)
 			w.raw("</li>\n")
 		}

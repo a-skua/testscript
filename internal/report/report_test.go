@@ -389,4 +389,14 @@ func TestExamplesInNavigation(t *testing.T) {
 	if n := strings.Count(out.Content, `<ul class="examples">`); n != 2 {
 		t.Errorf("%d lists of examples, want 2", n)
 	}
+
+	// Changes the example of the module, on line 4. The filter of changes
+	// hides the items without the class.
+	out, err = Render(p, results, Meta{Root: "/w"}, Options{Diff: "+++ m.ts\n@@ -4 +4 @@\n-x\n+y\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `<li class="sym item pass changed">` + "\n" + `<ul class="examples">` + "\n" + `<li class="changed">`; !strings.Contains(out.Content, want) {
+		t.Errorf("HTML lacks %q", want)
+	}
 }
