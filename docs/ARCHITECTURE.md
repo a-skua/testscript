@@ -172,7 +172,7 @@ Core が返すジョブ（`Job`）:
   の代わりに表示される。
 - `lib/` は生成物でコミットしない（`deno task build`）。Wasm に含まれるソフトウェアの
   ライセンスは `lib/THIRD_PARTY_NOTICES.txt` として同梱する。
-- 公開はタグの push で行う（[PUBLISH.md](PUBLISH.md)）。
+- 公開は `version` を上げた `main` へのマージで行う（[PUBLISH.md](PUBLISH.md)）。
 - Node.js 向けの `bin` は配らない。`node node_modules/@askua/testscript/cli.js`
   を直接実行してもらう（2026-12-06 決定。JSR が `bin` に対応していないため:
   jsr-io/jsr#157）。
