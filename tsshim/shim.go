@@ -34,14 +34,22 @@ var (
 	SkipTrivia                = scanner.SkipTrivia
 	IsIdentifier              = ast.IsIdentifier
 	NewScanner                = scanner.NewScanner
+
+	IsStatementButNotDeclaration        = ast.IsStatementButNotDeclaration
+	IsExclusivelyTypeOnlyImportOrExport = ast.IsExclusivelyTypeOnlyImportOrExport
+	HasAmbientModifier                  = ast.HasAmbientModifier
+	SkipOuterExpressions                = ast.SkipOuterExpressions
 )
 
 const (
-	ModifierFlagsExport  = ast.ModifierFlagsExport
-	ModifierFlagsDefault = ast.ModifierFlagsDefault
-	ModifierFlagsStatic  = ast.ModifierFlagsStatic
-	ModifierFlagsPrivate = ast.ModifierFlagsPrivate
-	ModifierFlagsAmbient = ast.ModifierFlagsAmbient
+	ModifierFlagsExport   = ast.ModifierFlagsExport
+	ModifierFlagsDefault  = ast.ModifierFlagsDefault
+	ModifierFlagsStatic   = ast.ModifierFlagsStatic
+	ModifierFlagsPrivate  = ast.ModifierFlagsPrivate
+	ModifierFlagsAmbient  = ast.ModifierFlagsAmbient
+	ModifierFlagsAbstract = ast.ModifierFlagsAbstract
+
+	OEKAll = ast.OEKAll
 
 	ScriptKindTS  = core.ScriptKindTS
 	ScriptKindTSX = core.ScriptKindTSX
@@ -95,6 +103,10 @@ const (
 	KindArrayBindingPattern      = ast.KindArrayBindingPattern
 	KindBindingElement           = ast.KindBindingElement
 	KindOmittedExpression        = ast.KindOmittedExpression
+	KindBlock                    = ast.KindBlock
+	KindEmptyStatement           = ast.KindEmptyStatement
+	KindNotEmittedStatement      = ast.KindNotEmittedStatement
+	KindClassStaticBlock         = ast.KindClassStaticBlockDeclaration
 
 	// Tokens.
 	TokenFlagsUnterminated            = ast.TokenFlagsUnterminated

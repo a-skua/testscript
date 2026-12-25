@@ -36,11 +36,12 @@ export interface ExecResult {
 export function exec(
   cmd: string,
   args: string[],
-  opts: { cwd: string; timeoutMs?: number },
+  opts: { cwd: string; timeoutMs?: number; env?: Record<string, string> },
 ): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
     const env: Record<string, string | undefined> = {
       ...process.env,
+      ...opts.env,
       NO_COLOR: "1",
     };
     delete env.FORCE_COLOR;
@@ -165,6 +166,8 @@ export interface RunnerOptions {
   timeoutMs: number;
   /** The `tsc` to type check with under Node.js. */
   tsc?: string;
+  /** Environment variables for the examples, but not the type checker. */
+  env?: Record<string, string>;
 }
 
 /** A job's program, written to `file`. */
@@ -370,7 +373,8 @@ export async function createRunner(
     : await nodeRunner(opts, needsCheck);
 }
 
-function executable(runtime: Runtime): string {
+/** The executable of a runtime: this one's own, or the one on the `PATH`. */
+export function executable(runtime: Runtime): string {
   return hostRuntime() === runtime ? process.execPath : runtime;
 }
 
@@ -470,7 +474,7 @@ async function denoRunner(opts: RunnerOptions): Promise<Runner> {
       return attribute(res.stderr, files, DENO_ERRORS) ?? new Map();
     },
     async run(job, file, typeErrors) {
-      const run = { cwd: opts.cwd, timeoutMs: opts.timeoutMs };
+      const run = { cwd: opts.cwd, timeoutMs: opts.timeoutMs, env: opts.env };
       if (typeErrors !== undefined) {
         return await runChecked(
           job,
@@ -673,7 +677,11 @@ async function nodeRunner(
   };
   const isTS = (file: string) => TS_EXT.has(file.slice(file.lastIndexOf(".")));
   const run = (file: string) =>
-    exec(node, nodeArgs(file), { cwd: opts.cwd, timeoutMs: opts.timeoutMs });
+    exec(node, nodeArgs(file), {
+      cwd: opts.cwd,
+      timeoutMs: opts.timeoutMs,
+      env: opts.env,
+    });
 
   return {
     description,

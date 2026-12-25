@@ -20,6 +20,7 @@ import (
 	"github.com/yuin/goldmark/text"
 	"github.com/yuin/goldmark/util"
 
+	"github.com/a-skua/testscript/internal/coverage"
 	"github.com/a-skua/testscript/internal/diff"
 	"github.com/a-skua/testscript/internal/plan"
 	"github.com/a-skua/testscript/internal/testblock"
@@ -72,6 +73,9 @@ type Options struct {
 	Format string `json:"format"`
 	// Diff is a unified diff. The report marks what it changes.
 	Diff string `json:"diff,omitempty"`
+	// Coverage is what the examples ran of the documented files. The report
+	// shows the share of lines that ran when it is set.
+	Coverage *coverage.Input `json:"coverage,omitempty"`
 }
 
 // Output is what Render returns.
@@ -80,6 +84,9 @@ type Output struct {
 	Content  string    `json:"content"`
 	Summary  Summary   `json:"summary"`
 	Failures []Failure `json:"failures"`
+	// Coverage counts the lines of the documented files that the examples
+	// ran, nil when coverage was not measured.
+	Coverage *coverage.Stats `json:"coverage,omitempty"`
 }
 
 // Status of a block or symbol.
@@ -189,6 +196,9 @@ type symbolView struct {
 	Status    string
 	Changed   bool
 	Doc       docView
+	// Coverage counts the lines of the declaration, nil when it has none or
+	// coverage was not measured.
+	Coverage *coverage.Stats
 }
 
 type fileView struct {
@@ -208,6 +218,9 @@ type fileView struct {
 	Symbols     []symbolView
 	// Headings are the headings of a Markdown file that the index lists.
 	Headings []headingView
+	// Coverage counts the lines of the file, nil when no example loaded it
+	// or coverage was not measured.
+	Coverage *coverage.Stats
 }
 
 // headingView is a heading of level 1 or 2 with its section, which ends at the
@@ -235,6 +248,8 @@ type pageView struct {
 	Diff bool
 	// Changed counts the changed declarations and module comments.
 	Changed int
+	// Coverage sums that of the files, nil when coverage was not measured.
+	Coverage *coverage.Stats
 }
 
 var md = goldmark.New(
@@ -361,6 +376,9 @@ type renderer struct {
 	// headings are the headings found so far in the file being rendered, when
 	// it is Markdown.
 	headings []headingView
+	// coverage has the lines of each file by path, nil when coverage was not
+	// measured.
+	coverage map[string]coverage.Lines
 }
 
 // Render renders the report.
@@ -377,6 +395,14 @@ func Render(p *plan.Plan, results []Result, meta Meta, opts Options) (*Output, e
 		}
 		r.changes = diff.Match(diff.Parse(opts.Diff), paths)
 	}
+	if opts.Coverage != nil {
+		files, err := coverage.Files(*opts.Coverage)
+		if err != nil {
+			return nil, err
+		}
+		r.coverage = files
+		page.Coverage = &coverage.Stats{}
+	}
 	for i, f := range p.Files {
 		for j, s := range f.Symbols {
 			r.links.add(s.Name, i, symbolAnchor(i, j, s.Name))
@@ -384,6 +410,9 @@ func Render(p *plan.Plan, results []Result, meta Meta, opts Options) (*Output, e
 	}
 	for i, f := range p.Files {
 		fv := r.file(i, f)
+		if page.Coverage != nil && fv.Coverage != nil {
+			*page.Coverage = page.Coverage.Add(*fv.Coverage)
+		}
 		if fv.Doc != nil && fv.Doc.Changed {
 			page.Changed++
 		}
@@ -401,7 +430,7 @@ func Render(p *plan.Plan, results []Result, meta Meta, opts Options) (*Output, e
 	case r.summary.Passed > 0:
 		page.Status = pass
 	}
-	out := &Output{Summary: r.summary, Failures: r.fails}
+	out := &Output{Summary: r.summary, Failures: r.fails, Coverage: page.Coverage}
 	switch opts.Format {
 	case "", FormatHTML:
 		out.Content = writePage(page)
@@ -433,6 +462,10 @@ func (r *renderer) file(i int, f plan.File) fileView {
 	r.refs = nil
 	r.headings = nil
 	fv := fileView{Anchor: anchor("file", i, path.Base(f.Path)), Path: r.rel(f.Path), Markdown: f.Markdown, Error: f.Error, Changed: r.lines != nil}
+	lines := r.coverage[f.Path]
+	if !f.Markdown {
+		fv.Coverage = stats(lines, 1, 0)
+	}
 	ctx := failCtx{file: fv.Path}
 	if f.Error != "" {
 		r.summary.Failed++
@@ -474,10 +507,21 @@ func (r *renderer) file(i int, f plan.File) fileView {
 			Status:    st,
 			Changed:   r.lines.Touches(s.DocLine, s.EndLine) || d.Changed,
 			Doc:       d,
+			Coverage:  stats(lines, s.Line, s.EndLine),
 		})
 		fv.Status = merge(fv.Status, st)
 	}
 	return fv
+}
+
+// stats counts the lines from first to last (to the end when 0), or returns
+// nil when none of them has code.
+func stats(lines coverage.Lines, first, last int) *coverage.Stats {
+	s := lines.Between(first, last)
+	if s.Lines == 0 {
+		return nil
+	}
+	return &s
 }
 
 // docSymbol is what stands for the name of a declaration in the results of a

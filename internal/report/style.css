@@ -260,7 +260,8 @@ main {
   color: var(--changed);
   background: var(--changed-bg);
 }
-.badge.kind {
+.badge.kind,
+.badge.coverage {
   color: var(--muted);
   background: var(--code-bg);
   font-weight: 500;
@@ -318,6 +319,11 @@ article.symbol h3 .line {
 }
 .signature {
   margin-bottom: 12px;
+}
+.not-run {
+  color: var(--ignored);
+  font-size: 12.5px;
+  margin: -4px 0 12px;
 }
 .doc > p:first-child {
   margin-top: 0;

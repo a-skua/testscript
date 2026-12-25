@@ -3,6 +3,8 @@ package report
 import (
 	"encoding/json"
 	"sort"
+
+	"github.com/a-skua/testscript/internal/coverage"
 )
 
 // JSONVersion is the version of the JSON report's shape. It changes only
@@ -12,12 +14,14 @@ const JSONVersion = 1
 // jsonReport is the JSON report: the outcome of every runnable code block,
 // without the rendered documentation.
 type jsonReport struct {
-	Version  int        `json:"version"`
-	Meta     Meta       `json:"meta"`
-	Status   string     `json:"status"`
-	Summary  Summary    `json:"summary"`
-	Files    []jsonFile `json:"files"`
-	Failures []Failure  `json:"failures"`
+	Version int     `json:"version"`
+	Meta    Meta    `json:"meta"`
+	Status  string  `json:"status"`
+	Summary Summary `json:"summary"`
+	// Coverage is set when coverage was measured.
+	Coverage *coverage.Stats `json:"coverage,omitempty"`
+	Files    []jsonFile      `json:"files"`
+	Failures []Failure       `json:"failures"`
 }
 
 type jsonFile struct {
@@ -26,8 +30,11 @@ type jsonFile struct {
 	Status string `json:"status"`
 	Error  string `json:"error,omitempty"`
 	// Changed is set when the diff given changes the file.
-	Changed bool        `json:"changed,omitempty"`
-	Blocks  []jsonBlock `json:"blocks"`
+	Changed bool `json:"changed,omitempty"`
+	// Coverage is set when an example loaded the file and coverage was
+	// measured.
+	Coverage *coverage.Stats `json:"coverage,omitempty"`
+	Blocks   []jsonBlock     `json:"blocks"`
 }
 
 type jsonBlock struct {
@@ -73,11 +80,12 @@ func writeJSON(p pageView, fails []Failure) (string, error) {
 		Meta:     p.Meta,
 		Status:   p.Status,
 		Summary:  p.Summary,
+		Coverage: p.Coverage,
 		Files:    []jsonFile{},
 		Failures: fails,
 	}
 	for _, f := range p.Files {
-		jf := jsonFile{Path: f.Path, Status: f.Status, Error: f.Error, Changed: f.Changed, Blocks: []jsonBlock{}}
+		jf := jsonFile{Path: f.Path, Status: f.Status, Error: f.Error, Changed: f.Changed, Coverage: f.Coverage, Blocks: []jsonBlock{}}
 		if f.Doc != nil {
 			jf.Blocks = appendDocBlocks(jf.Blocks, docSymbol(f.Markdown), *f.Doc)
 		}

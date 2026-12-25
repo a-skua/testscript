@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-skua/testscript/internal/coverage"
 	"github.com/a-skua/testscript/internal/extract"
 )
 
@@ -142,6 +143,31 @@ func (w *writer) blockBadge(b blockView) {
 		// Ignored, or failed with every case passing, as on a type error.
 		w.badge(b.Status)
 	}
+}
+
+// coverageBadge writes the share of the lines that ran. Its title says
+// which did not.
+func (w *writer) coverageBadge(c *coverage.Stats) {
+	if c == nil {
+		return
+	}
+	title := fmt.Sprintf("%d of %d lines ran", c.Covered, c.Lines)
+	if len(c.NotRun) > 0 {
+		title += "; not run: " + coverage.Spans(c.NotRun)
+	}
+	w.raw(`<span class="badge coverage" title="`, w.attr(title), `">`, fmt.Sprintf("%d%% lines", c.Percent()), `</span>`)
+}
+
+// notRun writes the lines of a declaration that no example ran.
+func (w *writer) notRun(c *coverage.Stats) {
+	if c == nil || len(c.NotRun) == 0 {
+		return
+	}
+	w.raw(`<p class="not-run">Not run by the examples: line`)
+	if len(c.NotRun) > 1 {
+		w.raw("s")
+	}
+	w.raw(" ", coverage.Spans(c.NotRun), "</p>\n")
 }
 
 // changed writes the badge of something the diff changed.
@@ -289,6 +315,13 @@ func writePage(p pageView) string {
 	if p.Diff {
 		w.raw(fmt.Sprintf(`<span class="badge changed">%d changed</span>`, p.Changed))
 	}
+	if c := p.Coverage; c != nil {
+		if c.Lines == 0 {
+			w.raw(`<span class="badge coverage">coverage: no file ran</span>`)
+		} else {
+			w.raw(fmt.Sprintf(`<span class="badge coverage">coverage: %d%% of lines (%d/%d)</span>`, c.Percent(), c.Covered, c.Lines))
+		}
+	}
 	w.raw(`<div class="meta">`)
 	w.text(fmt.Sprintf("%d file(s)", len(p.Files)))
 	if p.Meta.Runtime != "" {
@@ -406,6 +439,7 @@ func (w *writer) file(f fileView) {
 	w.text(f.Path)
 	w.raw(" ")
 	w.countBadge(f.Status, f.counts())
+	w.coverageBadge(f.Coverage)
 	w.changed(f.Changed)
 	w.raw("</h2>\n")
 	if f.Error != "" {
@@ -440,11 +474,14 @@ func (w *writer) file(f fileView) {
 		w.text(s.Kind)
 		w.raw("</span> ")
 		w.countBadge(s.Status, s.Doc.counts())
+		w.coverageBadge(s.Coverage)
 		w.changed(s.Changed)
 		w.raw(fmt.Sprintf(`<span class="line">line %d</span></h3>`, s.Line), "\n")
 		w.raw(`<pre class="signature"><code>`)
 		w.code(s.Signature, "ts")
-		w.raw("</code></pre>\n<div class=\"doc\">")
+		w.raw("</code></pre>\n")
+		w.notRun(s.Coverage)
+		w.raw("<div class=\"doc\">")
 		w.doc(s.Doc)
 		w.raw("</div>\n</article>\n")
 	}
