@@ -556,6 +556,38 @@
  *   cases.
  * - The diff changes only what is marked: every example still runs.
  *
+ * ## Coverage
+ *
+ * With {@linkcode Options.coverage} (`--coverage`), the report also shows how
+ * much of the code of the documented files the examples ran, so that a
+ * reviewer sees what no example tries:
+ *
+ * ```sh
+ * deno run -A jsr:@askua/testscript/cli --coverage src
+ * ```
+ *
+ * - It counts lines. A line with code has run when an example ran it at least
+ *   once. Lines with only types, comments or nothing do not count.
+ * - The HTML report shows the share of the lines that ran for all the files,
+ *   for each file and for each declaration, from its first line to its last,
+ *   and lists the lines of a declaration that no example ran.
+ * - The JSON report adds `"coverage": { "lines": 6, "covered": 5 }` to the
+ *   report and to each file; that of a file also has the lines that did not
+ *   run, as `"notRun": [10]`. {@linkcode Report.coverage} has the numbers of
+ *   the whole report.
+ * - Only the documented files count, and only those that an example loaded:
+ *   a file that no example imports has no coverage. Markdown files have none.
+ * - Under Deno, each example records what it ran in `DENO_COVERAGE_DIR`, and
+ *   `deno coverage` counts the lines.
+ * - Under Node.js, each example records V8's ranges in `NODE_V8_COVERAGE`. A
+ *   line has code when a statement starts on it, and it ran as often as the
+ *   statement on it that ran most. The line of a function's declaration runs
+ *   when the function is called. The ranges are those of the file after
+ *   Node.js removed its types, so with `--experimental-transform-types`
+ *   lines after code that it transforms, such as an `enum`, may be wrong.
+ * - The two runtimes count the lines a little differently: Deno also counts,
+ *   for example, the lines that close blocks.
+ *
  * ## Use as a library
  *
  * Add the package with `deno add jsr:@askua/testscript` or
@@ -595,6 +627,7 @@
  * | {@linkcode Options.format}          | `--format`       | By the extension of the output |
  * | {@linkcode Options.title}           | `--title`        | The directory and the version  |
  * | {@linkcode Options.diff}            | `--diff`         | None                           |
+ * | {@linkcode Options.coverage}        | `--coverage`     | `false`                        |
  * | {@linkcode Options.onResult}        |                  | None                           |
  *
  * `--diff` takes the path of a file, but {@linkcode Options.diff} its text. A
@@ -638,10 +671,13 @@ import {
   writeProgram,
 } from "./src/run.ts";
 import { type Server, type ServerOptions, startServer } from "./src/server.ts";
+import { startCoverage } from "./src/coverage.ts";
 import { isSkippedDir, isSource, reportFormat } from "./src/files.ts";
 import { relative, tidyOutput } from "./src/output.ts";
 import { version } from "./lib/version.ts";
 import {
+  type CoverageInput,
+  type CoverageStats,
   type Failure,
   type Format,
   type Job,
@@ -652,6 +688,7 @@ import {
 
 export { relative, resolvePath };
 export type {
+  CoverageStats,
   Failure,
   Format,
   Job,
@@ -785,6 +822,12 @@ export interface Options {
    */
   diff?: string;
   /**
+   * Whether to measure which lines of the documented files the examples run,
+   * and show the share in the report. Defaults to `false`. See "Coverage"
+   * above.
+   */
+  coverage?: boolean;
+  /**
    * Called after each example has finished, for example to show the progress.
    * Not called for blocks that are ignored or cannot run.
    *
@@ -810,6 +853,11 @@ export interface Report {
   outputPath?: string;
   /** The documented files. */
   files: string[];
+  /**
+   * How many lines of code the documented files have, and how many of them
+   * the examples ran, when {@linkcode Options.coverage} is set.
+   */
+  coverage?: CoverageStats;
 }
 
 async function collect(path: string, out: string[], explicit: boolean) {
@@ -894,22 +942,35 @@ export async function testscript(options: Options = {}): Promise<Report> {
   const { json, plan } = core.plan(inputs);
 
   const timeoutMs = options.timeoutMs ?? 60_000;
-  const runner = await createRunner({
-    runtime: options.runtime ?? hostRuntime(),
-    check: options.check ?? true,
-    flags: options.runtimeFlags ?? [],
-    cwd,
-    timeoutMs,
-    tsc: options.tsc,
-  }, plan.jobs.some((j) => j.ext === ".ts" || j.ext === ".tsx"));
-  const results = await runJobs(plan.jobs, plan.harness, {
-    cwd,
-    runner,
-    concurrency,
-    timeoutMs,
-    server: options.server,
-    onResult: options.onResult,
-  });
+  const runtime = options.runtime ?? hostRuntime();
+  const coverage = options.coverage
+    ? await startCoverage(runtime, cwd)
+    : undefined;
+  let runner: Runner;
+  let results: JobResult[];
+  let measured: CoverageInput | undefined;
+  try {
+    runner = await createRunner({
+      runtime,
+      check: options.check ?? true,
+      flags: options.runtimeFlags ?? [],
+      cwd,
+      timeoutMs,
+      tsc: options.tsc,
+      env: coverage?.env,
+    }, plan.jobs.some((j) => j.ext === ".ts" || j.ext === ".tsx"));
+    results = await runJobs(plan.jobs, plan.harness, {
+      cwd,
+      runner,
+      concurrency,
+      timeoutMs,
+      server: options.server,
+      onResult: options.onResult,
+    });
+    measured = await coverage?.collect(inputs);
+  } finally {
+    await coverage?.dispose();
+  }
 
   const out = core.render(json, results, {
     title: options.title ??
@@ -917,7 +978,7 @@ export async function testscript(options: Options = {}): Promise<Report> {
     root: cwd,
     generatedAt: new Date().toISOString(),
     runtime: runner.description,
-  }, { format, diff: options.diff });
+  }, { format, diff: options.diff, coverage: measured });
   if (outputPath) await writeFile(outputPath, out.content);
   return {
     summary: out.summary,
@@ -926,6 +987,9 @@ export async function testscript(options: Options = {}): Promise<Report> {
     content: out.content,
     outputPath,
     files,
+    ...out.coverage && {
+      coverage: { lines: out.coverage.lines, covered: out.coverage.covered },
+    },
   };
 }
 

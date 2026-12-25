@@ -81,8 +81,21 @@ Node.js では権限の制限はなく、`runtimeFlags` は `node` のフラグ�
 
 ## カバレッジを取る
 
-Deno では、例が対象のコードのどこを通ったかを `deno coverage` で調べられる。
-レポートには載らない。`DENO_COVERAGE_DIR` を設定すると、testscript が起動する
+`--coverage` を付けると、例が対象のファイルの何行を実行したかがレポートに載る。
+Deno でも Node.js でも使える。
+
+```sh
+deno run -A jsr:@askua/testscript/cli --coverage src
+```
+
+- 全体・ファイル・宣言ごとに、実行された行の割合を出す。宣言には、どの例も実行
+  しなかった行も書く。
+- JSON のレポートでは、全体とファイルに `coverage`（`lines`・`covered`、ファイル
+  には `notRun`）が付く。
+- Deno と Node.js では数える行が少し違う。Deno はブロックを閉じる行なども数える。
+
+行ごとに見たいときや、CI のツールに渡したいときは、Deno なら `deno coverage`
+を直接使える。`DENO_COVERAGE_DIR` を設定すると、testscript が起動する
 `deno run` がそれぞれカバレッジを書く。
 
 ```sh
@@ -95,9 +108,10 @@ deno coverage coverage --exclude='\.testscript-'
 - JSR から実行した testscript 自身は、リモートのモジュールなので集計されない。
   ローカルの `cli.ts` を実行するときは、`--include=src/` などで対象を絞る。
 - 行ごとに見るには `deno coverage coverage --html`、CI のツールに渡すには `--lcov`。
+- `--coverage` と一緒に使うと、`DENO_COVERAGE_DIR` は testscript が一時ディレクトリ
+  に置き換えるので、指定したディレクトリには書かれない。
 - `--` の後に `--coverage=coverage` を渡しても取れるが、型チェックをまとめて
   行えなくなり、例ごとに型チェックするので遅くなる。
-- Node.js には対応していない。
 
 ## サーバーを起動してから実行する
 

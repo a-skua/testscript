@@ -449,6 +449,69 @@ for (const runtime of runtimes) {
     });
   });
 
+  Deno.test(`coverage counts the lines that ran (${runtime})`, async () => {
+    const half = [
+      "/**",
+      " * ```test",
+      " * (4): 2",
+      " * ```",
+      " */",
+      "export function half(n: number): number {",
+      "  if (n % 2 !== 0) {",
+      '    throw new Error("odd");',
+      "  }",
+      "  return n / 2;",
+      "}",
+      "",
+      "/** Never called. */",
+      "export function twice(n: number): number {",
+      "  return n * 2;",
+      "}",
+      "",
+      "/** Only types. */",
+      "export interface Shape {",
+      "  sides: number;",
+      "}",
+      "",
+    ].join("\n");
+    await withFiles({
+      "half.ts": half,
+      "unused.ts": documented("ts ignore", "unused();", ID),
+    }, async (cwd) => {
+      const report = await testscript({
+        ...options,
+        cwd,
+        paths: ["half.ts", "unused.ts"],
+        format: "json",
+        coverage: true,
+      });
+      assertEquals(report.failures, []);
+      const json = JSON.parse(report.content);
+      const [file, unused] = json.files;
+      for (const line of [8, 14, 15]) {
+        assert(file.coverage.notRun.includes(line), `line ${line} ran`);
+      }
+      for (const line of [6, 7, 10]) {
+        assert(
+          !file.coverage.notRun.includes(line),
+          `line ${line} did not run`,
+        );
+      }
+      assertEquals(unused.coverage, undefined); // no example loaded it
+      assertEquals(json.coverage, {
+        lines: file.coverage.lines,
+        covered: file.coverage.covered,
+      });
+      assertEquals(report.coverage, json.coverage);
+      assertEquals(
+        [...Deno.readDirSync(cwd)].map((e) => e.name).sort(),
+        ["half.ts", "unused.ts"],
+      );
+      const plain = await testscript({ ...options, cwd, paths: ["half.ts"] });
+      assertEquals(plain.coverage, undefined);
+    });
+  });
+
   Deno.test(`objects with their own toString are compared by it (${runtime})`, async () => {
     const pretest =
       "class P { #v: number; constructor(v: number) { this.#v = v; } toString() { return `P(${this.#v})`; } }";

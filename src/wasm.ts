@@ -93,11 +93,46 @@ export interface Failure {
 /** Formats of the report. */
 export type Format = "html" | "json";
 
+/** A V8 coverage range. Offsets are in UTF-16 code units. */
+export interface CoverageRange {
+  start: number;
+  end: number;
+  count: number;
+}
+
+/** The V8 coverage of one documented file (Node.js). */
+export interface V8File {
+  /** Absolute, slash-separated path. */
+  path: string;
+  /** The file's source, which the offsets are of. */
+  text: string;
+  /** The ranges of each process that loaded the file. */
+  runs: CoverageRange[][];
+}
+
+/** What the runtime recorded of the code the examples ran. */
+export interface CoverageInput {
+  /** The output of `deno coverage --lcov` (Deno). */
+  lcov?: string;
+  /** The V8 coverage of the documented files (Node.js). */
+  v8?: V8File[];
+}
+
+/** How many lines of code the examples ran. */
+export interface CoverageStats {
+  /** Lines that have code. */
+  lines: number;
+  /** Lines that ran at least once. */
+  covered: number;
+}
+
 /** How to render the report. */
 export interface RenderOptions {
   format: Format;
   /** A unified diff whose changes the report marks. */
   diff?: string;
+  /** Coverage to show in the report. */
+  coverage?: CoverageInput;
 }
 
 /** What rendering returns. */
@@ -106,6 +141,8 @@ export interface RenderOutput {
   content: string;
   summary: Summary;
   failures: Failure[] | null;
+  /** Set when {@linkcode RenderOptions.coverage} was. */
+  coverage?: CoverageStats;
 }
 
 /** The functions the Wasm module exports. */

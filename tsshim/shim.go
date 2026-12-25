@@ -34,6 +34,10 @@ var (
 	SkipTrivia                = scanner.SkipTrivia
 	IsIdentifier              = ast.IsIdentifier
 	NewScanner                = scanner.NewScanner
+
+	IsStatementButNotDeclaration        = ast.IsStatementButNotDeclaration
+	IsExclusivelyTypeOnlyImportOrExport = ast.IsExclusivelyTypeOnlyImportOrExport
+	HasAmbientModifier                  = ast.HasAmbientModifier
 )
 
 const (
@@ -95,6 +99,10 @@ const (
 	KindArrayBindingPattern      = ast.KindArrayBindingPattern
 	KindBindingElement           = ast.KindBindingElement
 	KindOmittedExpression        = ast.KindOmittedExpression
+	KindBlock                    = ast.KindBlock
+	KindEmptyStatement           = ast.KindEmptyStatement
+	KindNotEmittedStatement      = ast.KindNotEmittedStatement
+	KindClassStaticBlock         = ast.KindClassStaticBlockDeclaration
 
 	// Tokens.
 	TokenFlagsUnterminated            = ast.TokenFlagsUnterminated

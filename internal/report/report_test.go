@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/a-skua/testscript/internal/coverage"
 	"github.com/a-skua/testscript/internal/plan"
 )
 
@@ -562,5 +563,92 @@ func TestBadgeCountsOfTypeError(t *testing.T) {
 		if !strings.Contains(out.Content, s) {
 			t.Errorf("HTML lacks %q", s)
 		}
+	}
+}
+
+const coverageSrc = `/**
+ * Halves even numbers.
+ *
+ * ` + "```test\n * (4): 2\n * ```" + `
+ */
+export function half(n: number): number {
+  if (n % 2 !== 0) {
+    throw new Error("odd");
+  }
+  return n / 2;
+}
+
+/** A shape. */
+export interface Shape {
+  sides: number;
+}
+`
+
+func TestCoverage(t *testing.T) {
+	p := plan.Build([]plan.Input{{Path: "/w/half.ts", Text: coverageSrc}, {Path: "/w/notes.md", Text: "# Notes\n"}})
+	results := []Result{{ID: "job1", Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"2"}]` + "\n"}}
+	// Deno's lcov of the run, with a file that is not documented.
+	lcov := "SF:/w/half.ts\nDA:8,1\nDA:9,1\nDA:10,0\nDA:11,1\nDA:12,1\nDA:13,1\nend_of_record\n" +
+		"SF:/w/other.ts\nDA:1,0\nend_of_record\n"
+	opts := Options{Coverage: &coverage.Input{LCOV: lcov}}
+	out, err := Render(p, results, Meta{Root: "/w"}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`<span class="badge coverage">coverage: 83% of lines (5/6)</span>`,
+		`<span class="badge coverage" title="5 of 6 lines ran; not run: 10">83% lines</span>`,
+		`<p class="not-run">Not run by the examples: line 10</p>`,
+	} {
+		if !strings.Contains(out.Content, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	// One badge for the file and one for half; none for Shape or notes.md.
+	if n := strings.Count(out.Content, `83% lines</span>`); n != 2 {
+		t.Errorf("%d coverage badges of 83%%, want 2", n)
+	}
+	if n := strings.Count(out.Content, `class="badge coverage" title=`); n != 2 {
+		t.Errorf("%d coverage badges, want 2", n)
+	}
+
+	opts.Format = FormatJSON
+	out, err = Render(p, results, Meta{Root: "/w"}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep struct {
+		Coverage *coverage.Stats `json:"coverage"`
+		Files    []struct {
+			Path     string          `json:"path"`
+			Coverage *coverage.Stats `json:"coverage"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(out.Content), &rep); err != nil {
+		t.Fatal(err)
+	}
+	if rep.Coverage == nil || rep.Coverage.Lines != 6 || rep.Coverage.Covered != 5 || rep.Coverage.NotRun != nil {
+		t.Errorf("coverage = %+v", rep.Coverage)
+	}
+	if len(rep.Files) != 2 || rep.Files[0].Coverage == nil || !slices.Equal(rep.Files[0].Coverage.NotRun, []int{10}) || rep.Files[1].Coverage != nil {
+		t.Errorf("files = %+v", rep.Files)
+	}
+}
+
+func TestCoverageOfNoFile(t *testing.T) {
+	p := plan.Build([]plan.Input{{Path: "/w/half.ts", Text: coverageSrc}})
+	out, err := Render(p, nil, Meta{Root: "/w"}, Options{Coverage: &coverage.Input{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Content, `coverage: no file ran`) || strings.Contains(out.Content, `% lines`) {
+		t.Errorf("coverage of no file is not shown as such")
+	}
+	out, err = Render(p, nil, Meta{Root: "/w"}, Options{Format: FormatJSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.Content, `"coverage"`) {
+		t.Errorf("JSON has coverage although it was not measured")
 	}
 }

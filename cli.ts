@@ -30,6 +30,7 @@
  * | `--timeout <ms>`       | Time limit of one example (default: 60000)                                     |
  * | `--title <text>`       | Title of the report                                                            |
  * | `--diff <file>`        | Mark what a unified diff changes in the report; `-` reads it from stdin        |
+ * | `--coverage`           | Show the share of the lines of the documented files that the examples ran      |
  * | `-q, --quiet`          | Print only failures and the summary                                            |
  * | `-h, --help`           | Show the help                                                                  |
  *
@@ -86,6 +87,8 @@ Options:
       --title <text>    title of the report
       --diff <file>     mark what a unified diff (git diff, diff -u, ...)
                         changes; - reads it from stdin
+      --coverage        show which lines of the documented files the
+                        examples ran
   -q, --quiet           print only failures and the summary
   -h, --help            show this help
 
@@ -104,6 +107,7 @@ interface Args {
   timeoutMs?: number;
   title?: string;
   diff?: string;
+  coverage?: boolean;
   quiet: boolean;
   runtime?: Runtime;
   check: boolean;
@@ -125,6 +129,11 @@ interface Args {
  * ```test
  * (["-o", "out.json", "-f", "json", "-r", "node", "--no-check", "--tsc", "x/tsc", "-j", "4", "--timeout", "500", "--title", "T", "--diff", "pr.diff", "src", "lib/a.ts"]): { paths: ["src", "lib/a.ts"], output: "out.json", format: "json", runtime: "node", check: false, tsc: "x/tsc", jobs: 4, timeoutMs: 500, title: "T", diff: "pr.diff", quiet: false, runtimeFlags: [], help: false }
  * (["--output", "a.html", "--format", "html", "--runtime", "deno", "--jobs", "1", "--quiet", "--help"]): { paths: [], output: "a.html", format: "html", runtime: "deno", jobs: 1, quiet: true, check: true, runtimeFlags: [], help: true }
+ * ```
+ *
+ * @example `--coverage` takes no value
+ * ```test
+ * (["--coverage", "src"]): { paths: ["src"], coverage: true, quiet: false, check: true, runtimeFlags: [], help: false }
  * ```
  *
  * @example `--diff -` reads the diff from stdin
@@ -230,6 +239,9 @@ export function parseArgs(argv: string[]): Args {
       case "--diff":
         args.diff = value();
         break;
+      case "--coverage":
+        args.coverage = true;
+        break;
       case "-q":
       case "--quiet":
         args.quiet = true;
@@ -287,6 +299,7 @@ async function run(args: Args) {
     timeoutMs: args.timeoutMs,
     title: args.title,
     diff,
+    coverage: args.coverage,
     onResult: args.quiet ? undefined : (job, res) => {
       const where = relative(cwd, job.file);
       const mark = res.code === 0 ? green("ok  ") : red("FAIL");
@@ -333,11 +346,19 @@ async function main(argv: string[]): Promise<number> {
   const cases = s.casesPassed + s.casesFailed > 0
     ? `; test cases: ${s.casesPassed} passed, ${s.casesFailed} failed`
     : "";
+  const c = report.coverage;
+  const coverage = !c
+    ? ""
+    : c.lines === 0
+    ? " | coverage: no file ran"
+    : ` | coverage: ${
+      Math.floor(c.covered * 100 / c.lines)
+    }% of lines (${c.covered}/${c.lines})`;
   const verdict = s.failed > 0 ? red(bold("FAILED")) : green(bold("ok"));
   console.log(
     `\n${verdict} | ${s.passed} passed | ${s.failed} failed${
       s.ignored ? ` | ${s.ignored} ignored` : ""
-    }${cases} | ${report.files.length} file(s)`,
+    }${cases}${coverage} | ${report.files.length} file(s)`,
   );
   if (report.outputPath) console.log(`report: ${report.outputPath}`);
   return s.failed > 0 ? 1 : 0;
