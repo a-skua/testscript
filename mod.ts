@@ -506,6 +506,12 @@
  * In the HTML report, a `@module` comment whose `test` blocks run is titled
  * "Module usage" and listed with the declarations.
  *
+ * The labels of the files, the declarations and the module comments in the
+ * HTML report count their examples, such as `3 passed`, or `1 failed` and
+ * `2 passed`. That of a `test` block counts its cases, a case that could not
+ * be parsed as failed; it shows only `failed` when every case passed but the
+ * block failed, for example on a type error.
+ *
  * The index of the HTML report lists the declarations of each file and, under
  * each, the titles of its `@example` tags with the status of their examples,
  * so that it shows what is tested. An `@example` without a title is not
