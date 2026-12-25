@@ -79,6 +79,26 @@ if (summary.failed > 0) process.exitCode = 1;
 
 Node.js では権限の制限はなく、`runtimeFlags` は `node` のフラグになる。
 
+## カバレッジを取る
+
+Deno では、例が対象のコードのどこを通ったかを `deno coverage` で調べられる。
+レポートには載らない。`DENO_COVERAGE_DIR` を設定すると、testscript が起動する
+`deno run` がそれぞれカバレッジを書く。
+
+```sh
+DENO_COVERAGE_DIR=coverage deno run -A jsr:@askua/testscript/cli src
+deno coverage coverage --exclude='\.testscript-'
+```
+
+- `--exclude` で、testscript が生成して実行後に消すプログラムを除く。除かないと、
+  そのソースが見つからないという警告が出る。
+- JSR から実行した testscript 自身は、リモートのモジュールなので集計されない。
+  ローカルの `cli.ts` を実行するときは、`--include=src/` などで対象を絞る。
+- 行ごとに見るには `deno coverage coverage --html`、CI のツールに渡すには `--lcov`。
+- `--` の後に `--coverage=coverage` を渡しても取れるが、型チェックをまとめて
+  行えなくなり、例ごとに型チェックするので遅くなる。
+- Node.js には対応していない。
+
 ## サーバーを起動してから実行する
 
 API のドキュメントの例を、起動したサーバーに対して実行する。動く例は
