@@ -581,8 +581,9 @@
  *   `deno coverage` counts the lines.
  * - Under Node.js, each example records V8's ranges in `NODE_V8_COVERAGE`. A
  *   line has code when a statement starts on it, and it ran as often as the
- *   statement on it that ran most. The line of a function's declaration runs
- *   when the function is called. The ranges are those of the file after
+ *   statement on it that ran most. The line of a function's declaration,
+ *   `const f = () => …` too, runs when the function is called, and that of a
+ *   class field when an instance is made. The ranges are those of the file after
  *   Node.js removed its types, so with `--experimental-transform-types`
  *   lines after code that it transforms, such as an `enum`, may be wrong.
  * - The two runtimes count the lines a little differently: Deno also counts,

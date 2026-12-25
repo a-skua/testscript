@@ -38,14 +38,18 @@ var (
 	IsStatementButNotDeclaration        = ast.IsStatementButNotDeclaration
 	IsExclusivelyTypeOnlyImportOrExport = ast.IsExclusivelyTypeOnlyImportOrExport
 	HasAmbientModifier                  = ast.HasAmbientModifier
+	SkipOuterExpressions                = ast.SkipOuterExpressions
 )
 
 const (
-	ModifierFlagsExport  = ast.ModifierFlagsExport
-	ModifierFlagsDefault = ast.ModifierFlagsDefault
-	ModifierFlagsStatic  = ast.ModifierFlagsStatic
-	ModifierFlagsPrivate = ast.ModifierFlagsPrivate
-	ModifierFlagsAmbient = ast.ModifierFlagsAmbient
+	ModifierFlagsExport   = ast.ModifierFlagsExport
+	ModifierFlagsDefault  = ast.ModifierFlagsDefault
+	ModifierFlagsStatic   = ast.ModifierFlagsStatic
+	ModifierFlagsPrivate  = ast.ModifierFlagsPrivate
+	ModifierFlagsAmbient  = ast.ModifierFlagsAmbient
+	ModifierFlagsAbstract = ast.ModifierFlagsAbstract
+
+	OEKAll = ast.OEKAll
 
 	ScriptKindTS  = core.ScriptKindTS
 	ScriptKindTSX = core.ScriptKindTSX

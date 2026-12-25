@@ -509,6 +509,15 @@ for (const runtime of runtimes) {
       );
       const plain = await testscript({ ...options, cwd, paths: ["half.ts"] });
       assertEquals(plain.coverage, undefined);
+      // Node.js records the path that a symbolic link leads to.
+      await Deno.symlink("half.ts", `${cwd}/link.ts`);
+      const linked = await testscript({
+        ...options,
+        cwd,
+        paths: ["link.ts"],
+        coverage: true,
+      });
+      assertEquals(linked.coverage, json.coverage);
     });
   });
 

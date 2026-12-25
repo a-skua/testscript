@@ -9,7 +9,7 @@
  * @module
  */
 
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { exec, executable, resolvePath, type Runtime } from "./run.ts";
@@ -77,9 +77,24 @@ async function nodeCoverage(
   dir: string,
   files: Input[],
 ): Promise<CoverageInput> {
-  const byPath = new Map<string, V8File>();
+  // Node.js records the real path of a module, which differs from the
+  // documented file's when a symbolic link leads to it. The same file may
+  // then be documented twice, by itself and through the link.
+  const byPath = new Map<string, V8File[]>();
+  const found: V8File[] = [];
+  const index = (path: string, file: V8File) => {
+    const list = byPath.get(path) ?? [];
+    if (!list.includes(file)) byPath.set(path, [...list, file]);
+  };
   for (const f of files) {
-    byPath.set(f.path, { path: f.path, text: f.text, runs: [] });
+    const file: V8File = { path: f.path, text: f.text, runs: [] };
+    found.push(file);
+    index(f.path, file);
+    try {
+      index(resolvePath("/", await realpath(f.path)), file);
+    } catch {
+      // Removed since: Node.js cannot have run it.
+    }
   }
   for (const name of (await readdir(dir)).sort()) {
     if (!name.endsWith(".json")) continue;
@@ -88,16 +103,16 @@ async function nodeCoverage(
     ) as NodeCoverageFile;
     for (const script of data.result ?? []) {
       if (!script.url.startsWith("file:")) continue;
-      const file = byPath.get(resolvePath("/", fileURLToPath(script.url)));
-      if (!file) continue;
+      const matches = byPath.get(resolvePath("/", fileURLToPath(script.url)));
+      if (!matches) continue;
       const run: CoverageRange[] = [];
       for (const fn of script.functions) {
         for (const r of fn.ranges) {
           run.push({ start: r.startOffset, end: r.endOffset, count: r.count });
         }
       }
-      file.runs.push(run);
+      for (const file of matches) file.runs.push(run);
     }
   }
-  return { v8: [...byPath.values()].filter((f) => f.runs.length > 0) };
+  return { v8: found.filter((f) => f.runs.length > 0) };
 }

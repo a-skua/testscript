@@ -69,6 +69,7 @@ func TestFromV8LeavesOutTypes(t *testing.T) {
 	text := `import type { A } from "./a.ts";
 import { b } from "./b.ts";
 export type { A };
+import type Fs = require("node:fs");
 declare const c: number;
 export function f(x: string): string;
 export function f(x: number): number;
@@ -77,8 +78,10 @@ export function f(x: unknown) {
 }
 abstract class K {
   abstract m(): void;
+  abstract r: number;
   declare p: string;
   q = 1;
+  s: number;
   constructor() {
     b();
   }
@@ -88,7 +91,42 @@ abstract class K {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Lines{2: 0, 7: 0, 8: 0, 10: 0, 13: 0, 14: 0, 15: 0}
+	want := Lines{2: 0, 8: 0, 9: 0, 11: 0, 15: 0, 16: 0, 17: 0, 18: 0}
+	if !maps.Equal(got, want) {
+		t.Errorf("lines = %v, want %v", got, want)
+	}
+}
+
+const functions = `export const one = () => 1;
+export const two = () =>
+  2;
+export const three = (x: number) => {
+  return x * 3;
+};
+export class C {
+  x: number;
+  y = 1;
+  constructor() {
+    this.x = 0;
+  }
+}
+export class D {
+  z: number;
+}
+`
+
+func TestFromV8CountsFunctionsAndFields(t *testing.T) {
+	// What Node.js 22.24 recorded for functions above when a program called
+	// one() and new C().
+	run := []Range{{0, 265, 1}, {19, 26, 1}, {47, 56, 0}, {79, 113, 0}, {130, 193, 1}, {156, 191, 1}, {209, 225, 0}}
+	got, err := FromV8(V8File{Path: "/w/f.ts", Text: functions, Runs: [][]Range{run}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Functions that were not called have not run, on the line of their
+	// declaration too, and neither have the fields of a class without
+	// instances.
+	want := Lines{1: 1, 2: 0, 3: 0, 4: 0, 5: 0, 7: 1, 8: 1, 9: 1, 10: 1, 11: 1, 14: 1, 15: 0}
 	if !maps.Equal(got, want) {
 		t.Errorf("lines = %v, want %v", got, want)
 	}

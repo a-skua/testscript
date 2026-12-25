@@ -46,12 +46,42 @@ func Statements(path, text string) ([]Statement, error) {
 			}
 			add(n, n.Body())
 		case ts.KindPropertyDeclaration:
-			if ts.HasAmbientModifier(n) || n.Initializer() == nil {
+			// A field without an initializer still defines a property when an
+			// instance is made, unless it is declared or abstract.
+			if ts.HasAmbientModifier(n) || n.ModifierFlags()&ts.ModifierFlagsAbstract != 0 {
 				return false
 			}
-			add(n, n.Initializer())
+			if init := n.Initializer(); init != nil {
+				add(n, init)
+			} else {
+				add(n, n)
+			}
+		case ts.KindVariableStatement:
+			if ts.HasAmbientModifier(n) {
+				return false
+			}
+			// const f = () => {}: like a function's declaration, counted where
+			// the body starts, so that it runs when the function is called.
+			counted := n
+			decls := n.AsVariableStatement().DeclarationList.AsVariableDeclarationList().Declarations.Nodes
+			if len(decls) == 1 {
+				if body := functionBody(decls[0].Initializer()); body != nil {
+					counted = body
+				}
+			}
+			add(n, counted)
+		case ts.KindArrowFunction:
+			// An expression body has no statement of its own.
+			if b := n.Body(); b != nil && b.Kind != ts.KindBlock {
+				add(b, b)
+			}
+		case ts.KindImportEqualsDecl:
+			if ts.HasAmbientModifier(n) || n.IsTypeOnly() {
+				return false
+			}
+			add(n, n)
 		case ts.KindClassDeclaration, ts.KindEnumDeclaration, ts.KindModuleDeclaration,
-			ts.KindVariableStatement, ts.KindImportEqualsDecl, ts.KindExportAssignment:
+			ts.KindExportAssignment:
 			if ts.HasAmbientModifier(n) {
 				return false
 			}
@@ -67,4 +97,17 @@ func Statements(path, text string) ([]Statement, error) {
 		visit(n)
 	}
 	return out, nil
+}
+
+// functionBody returns the body of a function or arrow function that init is,
+// in parentheses or followed by `as` and the like, or nil.
+func functionBody(init *ts.Node) *ts.Node {
+	if init == nil {
+		return nil
+	}
+	init = ts.SkipOuterExpressions(init, ts.OEKAll)
+	if init.Kind != ts.KindArrowFunction && init.Kind != ts.KindFunctionExpression {
+		return nil
+	}
+	return init.Body()
 }
