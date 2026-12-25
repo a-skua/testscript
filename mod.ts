@@ -918,6 +918,89 @@ function basename(p: string): string {
  * await testscript({ paths: ["src"], runtimeFlags: ["--allow-read"] });
  * ```
  *
+ * @example Count the lines that the examples run
+ * ```ts
+ * import { testscript } from "@askua/testscript";
+ *
+ * const { coverage } = await testscript({
+ *   paths: ["example/math.ts"],
+ *   output: "",
+ *   coverage: true,
+ * });
+ * console.log(coverage);
+ * ```
+ *
+ * @example Run the examples with Node.js
+ * ```ts
+ * import { testscript } from "@askua/testscript";
+ *
+ * const { summary, coverage } = await testscript({
+ *   paths: ["example/math.ts"],
+ *   output: "",
+ *   runtime: "node",
+ *   coverage: true,
+ * });
+ * console.log(summary.passed, coverage);
+ * ```
+ *
+ * @example Failing examples do not reject
+ * ```ts
+ * import { testscript } from "@askua/testscript";
+ *
+ * const { summary, failures } = await testscript({
+ *   paths: ["example/failing.ts"],
+ *   output: "",
+ * });
+ * console.log(summary.failed, failures[0]);
+ * ```
+ *
+ * @example An example that runs too long fails with the exit code 124
+ * ```ts
+ * import { mkdtemp, rm, writeFile } from "node:fs/promises";
+ * import { tmpdir } from "node:os";
+ * import { testscript } from "@askua/testscript";
+ *
+ * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
+ * const fence = "`".repeat(3);
+ * await writeFile(
+ *   `${dir}/slow.md`,
+ *   `${fence}ts\nawait new Promise((r) => setTimeout(r, 10_000));\n${fence}\n`,
+ * );
+ * const { failures } = await testscript({
+ *   paths: [dir],
+ *   output: "",
+ *   timeoutMs: 500,
+ * });
+ * console.log(failures[0].message);
+ * await rm(dir, { recursive: true });
+ * ```
+ *
+ * @example A path that is neither a file nor a directory is left out
+ * ```ts
+ * import { testscript } from "@askua/testscript";
+ *
+ * const { files } = await testscript({ paths: ["/dev/null"], output: "" });
+ * console.log(files);
+ * ```
+ *
+ * @example It rejects when the run is impossible
+ * ```ts
+ * import { type Options, testscript } from "@askua/testscript";
+ *
+ * const impossible: Options[] = [
+ *   { paths: ["no/such/file.ts"] },
+ *   { concurrency: 0 },
+ *   { runtime: "node", tsc: "no/such/tsc" },
+ * ];
+ * for (const options of impossible) {
+ *   try {
+ *     await testscript({ paths: ["src/files.ts"], output: "", ...options });
+ *   } catch (e) {
+ *     console.log((e as Error).message);
+ *   }
+ * }
+ * ```
+ *
  * @param options What to document and how to run it.
  * @returns The outcome and the report.
  */

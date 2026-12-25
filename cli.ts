@@ -50,6 +50,48 @@
  * could not be read, and 2 when the arguments are wrong or there is no usable
  * `tsc`.
  *
+ * @example What it prints, and the exit code
+ * ```ts
+ * import { spawnSync } from "node:child_process";
+ * import { tmpdir } from "node:os";
+ * import process from "node:process";
+ *
+ * // Runs cli.ts like "deno run -A cli.ts" or "node cli.ts" does, with `input`
+ * // on stdin, and prints the exit code with the last line of the output, or
+ * // the first one of the errors.
+ * function cli(args: string[], input = "", runtime = process.execPath) {
+ *   const run = runtime.includes("deno") ? ["run", "-A", "cli.ts"] : ["cli.ts"];
+ *   const { status, stdout, stderr } = spawnSync(runtime, [...run, ...args], {
+ *     input,
+ *     encoding: "utf8",
+ *   });
+ *   const out = stdout.trim().split("\n").at(-1);
+ *   console.log(status, out || stderr.split("\n")[0]);
+ * }
+ *
+ * // Every example passes. The last line says where the report is:
+ * cli(["-o", `${tmpdir()}/testscript-cli.html`, "src/files.ts"]);
+ * // With `-o ""` it writes none:
+ * cli(["-q", "--no-check", "-o", "", "src/files.ts"]);
+ * cli(["-q", "--coverage", "-o", "", "src/files.ts"]);
+ * // A Markdown file has no lines of its own to count:
+ * cli(["-q", "--coverage", "-o", "", "example/math.md"]);
+ * // The diff from stdin:
+ * cli(["-q", "--diff", "-", "-o", "", "src/files.ts"], "--- a/x\n+++ b/x\n");
+ *
+ * // An example fails: the failures come before the summary.
+ * cli(["-q", "-o", "", "example/failing.ts"]);
+ * // A path that cannot be read:
+ * cli(["-o", "", "no/such/file.ts"]);
+ * // Wrong arguments, a diff that cannot be read, and no usable tsc:
+ * cli(["--unknown"]);
+ * cli(["--diff", "no/such.diff", "src/files.ts"]);
+ * cli(["-r", "node", "--tsc", "no/such/tsc", "-o", "", "src/files.ts"]);
+ *
+ * cli(["-h"]);
+ * cli(["--help"], "", "node"); // Node.js runs it the same way.
+ * ```
+ *
  * @module
  */
 

@@ -108,6 +108,134 @@ async function request(url: string, ms: number): Promise<number | string> {
 /**
  * Starts the server and waits until it is ready. Rejects, with the server
  * stopped, when it exits or does not respond in time.
+ *
+ * @example When it does not start
+ * ```ts
+ * import process from "node:process";
+ * import { startServer } from "./server.ts";
+ *
+ * const url = "http://127.0.0.1:4500/";
+ * const cases = [
+ *   [{ command: "true", url: "ftp://127.0.0.1/" }, "."],
+ *   [{ command: "true", url, timeoutMs: 0 }, "."],
+ *   [{ command: "exit 3", url }, "."],
+ *   [{ command: "echo starting; sleep 10", url, timeoutMs: 300 }, "."],
+ *   [{ command: "true", url }, "no/such/dir"],
+ * ] as const;
+ * for (const [options, cwd] of cases) {
+ *   await startServer(options, `${process.cwd()}/${cwd}`)
+ *     .catch((e) => console.log(e.message));
+ * }
+ * ```
+ *
+ * @example A server that is running
+ * ```ts
+ * import { mkdtemp, rm, writeFile } from "node:fs/promises";
+ * import { tmpdir } from "node:os";
+ * import process from "node:process";
+ * import { startServer } from "./server.ts";
+ *
+ * // Responds with 503 at /busy, exits at /exit, and with 200 elsewhere.
+ * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
+ * await writeFile(
+ *   `${dir}/server.mjs`,
+ *   `import { createServer } from "node:http";
+ *   createServer((req, res) => {
+ *     if (req.url === "/exit") process.exit(0);
+ *     res.writeHead(req.url === "/busy" ? 503 : 200).end();
+ *   }).listen(4501, "127.0.0.1");`,
+ * );
+ * const run = "Deno" in globalThis ? "run -A" : "";
+ * const command = `"${process.execPath}" ${run} server.mjs`;
+ * const url = "http://127.0.0.1:4501/";
+ * const responds = () => fetch(url).then((r) => r.status, () => "no");
+ * const fail = (e: Error) => console.log(e.message.split("\n")[0]);
+ *
+ * const server = await startServer({ command, url }, dir);
+ * console.log(await responds());
+ *
+ * // It is already running: an error, unless it may be used.
+ * await startServer({ command, url }, dir).catch(fail);
+ * const reused = await startServer({ command, url, reuseExisting: true }, dir);
+ * await reused.stop();
+ * console.log(await responds());
+ * await startServer(
+ *   { command, url: `${url}busy`, reuseExisting: true },
+ *   dir,
+ * ).catch(fail);
+ *
+ * // It exits while the examples run.
+ * await fetch(`${url}exit`).catch(() => {});
+ * while (true) {
+ *   try {
+ *     server.assertRunning();
+ *     await new Promise((resolve) => setTimeout(resolve, 20));
+ *   } catch (e) {
+ *     fail(e as Error);
+ *     break;
+ *   }
+ * }
+ * await server.stop();
+ * await rm(dir, { recursive: true });
+ * ```
+ *
+ * @example Stopping it
+ * ```ts
+ * import { spawnSync } from "node:child_process";
+ * import { mkdtemp, rm, writeFile } from "node:fs/promises";
+ * import { tmpdir } from "node:os";
+ * import process from "node:process";
+ * import { startServer } from "./server.ts";
+ *
+ * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
+ * await writeFile(
+ *   `${dir}/server.mjs`,
+ *   `import { createServer } from "node:http";
+ *   createServer((req, res) => res.end()).listen(4502, "127.0.0.1");`,
+ * );
+ * const run = "Deno" in globalThis ? "run -A" : "";
+ * const command = `"${process.execPath}" ${run} server.mjs`;
+ * const url = "http://127.0.0.1:4502/";
+ * const responds = () => fetch(url).then((r) => r.status, () => "no");
+ *
+ * // A server that ignores SIGTERM is killed 5 seconds later.
+ * const ignores = `trap "" TERM; exec ${command}`;
+ * let server = await startServer({ command: ignores, url }, dir);
+ * const start = performance.now();
+ * await server.stop();
+ * console.log(await responds(), performance.now() - start >= 5000);
+ *
+ * // Ctrl+C stops it too. Here another listener keeps the process running,
+ * // so that the signal is not sent again.
+ * const keep = () => {};
+ * process.on("SIGINT", keep);
+ * server = await startServer({ command, url }, dir);
+ * const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+ * process.kill(process.pid, "SIGINT");
+ * await wait(50);
+ * process.kill(process.pid, "SIGINT"); // Once is enough.
+ * await wait(50);
+ * try {
+ *   server.assertRunning();
+ * } catch (e) {
+ *   console.log((e as Error).message);
+ * }
+ * await server.stop();
+ * process.off("SIGINT", keep);
+ * console.log(await responds());
+ *
+ * // So does a process that exits while it runs.
+ * const module = new URL("./server.ts", import.meta.url).href;
+ * await writeFile(
+ *   `${dir}/exit.mjs`,
+ *   `import { startServer } from ${JSON.stringify(module)};
+ *   await startServer({ command: ${JSON.stringify(command)}, url: "${url}" }, "${dir}");
+ *   process.exit(0);`,
+ * );
+ * spawnSync(process.execPath, [...run.split(" ").filter(Boolean), `${dir}/exit.mjs`]);
+ * console.log(await responds());
+ * await rm(dir, { recursive: true });
+ * ```
  */
 export async function startServer(
   options: ServerOptions,

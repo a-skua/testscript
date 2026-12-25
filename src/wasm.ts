@@ -191,7 +191,27 @@ function unwrap<T>(out: string): T {
 
 let core: Promise<Core> | undefined;
 
-/** Instantiates the Wasm core once and returns it. */
+/**
+ * Instantiates the Wasm core once and returns it.
+ *
+ * @example What the core cannot read is an error
+ * ```ts
+ * import { loadCore, type Meta } from "./wasm.ts";
+ *
+ * const core = await loadCore();
+ * const meta: Meta = { title: "", root: "/", generatedAt: "", runtime: "" };
+ * for (const call of [
+ *   () => core.plan([{ path: 1 } as never]),
+ *   () => core.render("{", [], meta, { format: "json" }),
+ * ]) {
+ *   try {
+ *     call();
+ *   } catch (e) {
+ *     console.log((e as Error).message);
+ *   }
+ * }
+ * ```
+ */
 export function loadCore(): Promise<Core> {
   core ??= (async () => {
     const go = new globals.Go();

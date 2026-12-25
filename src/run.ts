@@ -32,6 +32,56 @@ export interface ExecResult {
 /**
  * Runs a command to the end and collects its output. Rejects only when the
  * command cannot be started.
+ *
+ * ```ts
+ * import process from "node:process";
+ * import { exec } from "./run.ts";
+ *
+ * const cwd = process.cwd();
+ * const js = "Deno" in globalThis ? ["eval"] : ["--input-type=module", "-e"];
+ * console.log(await exec(process.execPath, [...js, 'console.log("hi")'], { cwd }));
+ * await exec("no-such-command", [], { cwd }).catch((e) => console.log(e.message));
+ * ```
+ *
+ * @example A time limit stops the processes that the command started
+ * ```ts
+ * import { mkdtemp, rm, writeFile } from "node:fs/promises";
+ * import { tmpdir } from "node:os";
+ * import process from "node:process";
+ * import { exec } from "./run.ts";
+ *
+ * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
+ * const run = "Deno" in globalThis ? ["run", "-A"] : [];
+ * const start = (file: string) =>
+ *   `spawn(${JSON.stringify(process.execPath)}, ${
+ *     JSON.stringify([...run, `${dir}/${file}`])
+ *   }, { stdio: "inherit" }).unref();`;
+ * const spawn = 'import { spawn } from "node:child_process";';
+ * await writeFile(`${dir}/wait.mjs`, "setTimeout(() => {}, 2000);");
+ * // Exits at once: then wait.mjs is no longer one of the processes that the
+ * // command started, but it still has the output.
+ * await writeFile(`${dir}/escape.mjs`, `${spawn}\n${start("wait.mjs")}`);
+ * await writeFile(
+ *   `${dir}/main.mjs`,
+ *   `${spawn}\n${start("wait.mjs")}\n${start("escape.mjs")}
+ *   setTimeout(() => {}, 10_000);`,
+ * );
+ *
+ * // It returns soon after the time limit, without waiting for the process
+ * // that escaped, and also when `ps` cannot find the processes.
+ * const path = process.env.PATH;
+ * for (const ps of ["with ps", "without ps"]) {
+ *   if (ps === "without ps") process.env.PATH = "";
+ *   const begin = performance.now();
+ *   const res = await exec(process.execPath, [...run, `${dir}/main.mjs`], {
+ *     cwd: dir,
+ *     timeoutMs: 500,
+ *   });
+ *   console.log(ps, res.timedOut, performance.now() - begin < 2000);
+ * }
+ * process.env.PATH = path;
+ * await rm(dir, { recursive: true });
+ * ```
  */
 export function exec(
   cmd: string,
@@ -122,6 +172,20 @@ function descendants(pid: number): Promise<number[]> {
  * Calls `fn` for every item, `concurrency` at a time. After a failure no more
  * items are started, and it rejects once the running ones have finished, so
  * that the caller can clean up.
+ *
+ * ```ts
+ * import { forEachConcurrently } from "./run.ts";
+ *
+ * const started: number[] = [];
+ * const finished: number[] = [];
+ * await forEachConcurrently([1, 2, 3, 4], 2, async (n) => {
+ *   started.push(n);
+ *   await new Promise((resolve) => setTimeout(resolve, n * 10));
+ *   finished.push(n);
+ *   if (n === 1) throw new Error(`${n} failed`);
+ * }).catch((e) => console.log(e.message));
+ * console.log(started, finished);
+ * ```
  */
 export async function forEachConcurrently<T>(
   items: T[],
@@ -296,7 +360,6 @@ function attribute(
     const where = format.locate(lines);
     const file = where === undefined ? undefined : byName.get(basename(where));
     if (file === undefined) return undefined;
-    while (lines.at(-1) === "") lines.pop();
     found.set(file, [...found.get(file) ?? [], lines.join("\n")]);
   }
   if (found.size === 0) return undefined;
@@ -363,6 +426,76 @@ export const RESULT_MARKER = "\x00testscript:result:";
 /**
  * Creates the runner. `needsCheck` tells whether any job is TypeScript, so
  * that a missing type checker is only an error when it would be used.
+ *
+ * @example Type errors, with each runtime
+ * ```ts
+ * import { mkdtemp, rm, writeFile } from "node:fs/promises";
+ * import { tmpdir } from "node:os";
+ * import process from "node:process";
+ * import { testscript } from "../mod.ts";
+ *
+ * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
+ * const fence = "`".repeat(3);
+ * // A type error in an example: the programs are checked at once. A `js`
+ * // example is not type checked.
+ * await writeFile(
+ *   `${dir}/block.md`,
+ *   `${fence}ts\nconst n: number = "1";\n${fence}\n\n` +
+ *     `${fence}js\nconsole.log(1);\n${fence}\n`,
+ * );
+ * // A type error in the documented file: each program is checked alone, and
+ * // the cases still run.
+ * await writeFile(
+ *   `${dir}/file.ts`,
+ *   `/**\n * ${fence}test\n * (1): 2\n * ${fence}\n *\/\n` +
+ *     "export const inc = (n: number): number => n + 1;\n" +
+ *     "export const s: string = 1;\n",
+ * );
+ * for (const runtime of ["deno", "node"] as const) {
+ *   for (const file of ["block.md", "file.ts"]) {
+ *     const { summary } = await testscript({
+ *       paths: [`${dir}/${file}`],
+ *       output: "",
+ *       runtime,
+ *     });
+ *     console.log(runtime, file, summary);
+ *   }
+ * }
+ *
+ * // Without type checking:
+ * for (const runtime of ["deno", "node"] as const) {
+ *   const { summary } = await testscript({
+ *     paths: [`${dir}/block.md`],
+ *     output: "",
+ *     runtime,
+ *     check: false,
+ *   });
+ *   console.log(runtime, summary);
+ * }
+ * // A type check that runs out of time fails the examples:
+ * const { failures } = await testscript({
+ *   paths: [`${dir}/block.md`],
+ *   output: "",
+ *   runtime: "node",
+ *   timeoutMs: 1,
+ * });
+ * console.log(failures.length);
+ * // The project's tsconfig.json applies under Node.js:
+ * await writeFile(`${dir}/tsconfig.json`, "{}");
+ * console.log((await testscript({
+ *   paths: [`${dir}/block.md`],
+ *   output: "",
+ *   runtime: "node",
+ * })).summary);
+ * // A tsc that is not one:
+ * await testscript({
+ *   paths: [`${dir}/block.md`],
+ *   output: "",
+ *   runtime: "node",
+ *   tsc: process.execPath,
+ * }).catch((e) => console.log(e.message));
+ * await rm(dir, { recursive: true });
+ * ```
  */
 export async function createRunner(
   opts: RunnerOptions,
@@ -770,7 +903,38 @@ export async function writeHarness(
   return files;
 }
 
-/** Writes a job's program. `harness` is where a `cases` job finds its harness. */
+/**
+ * Writes a job's program. `harness` is where a `cases` job finds its harness.
+ *
+ * @example When a program or a harness cannot be written, the run rejects
+ * ```ts
+ * import { mkdir, rm, writeFile } from "node:fs/promises";
+ * import { tmpdir } from "node:os";
+ * import process from "node:process";
+ * import { testscript } from "../mod.ts";
+ *
+ * // Here the programs' paths would be too long, while the documented file's
+ * // is not: Linux takes paths of up to 4095 bytes, macOS of up to 1023.
+ * const max = process.platform === "darwin" ? 1023 : 4095;
+ * const root = `${tmpdir()}/testscript-${crypto.randomUUID()}`;
+ * let dir = root;
+ * while (dir.length < max - 10) dir += `/${"d".repeat(200)}`;
+ * dir = dir.slice(0, max - 10);
+ * await mkdir(dir, { recursive: true });
+ * const fence = "`".repeat(3);
+ * const blocks = {
+ *   program: `${fence}ts\nconsole.log(1);\n${fence}\n`,
+ *   harness: `${fence}ts pretest\nconst id = (n: number) => n;\n${fence}\n\n` +
+ *     `${fence}test\nid(1): 1\n${fence}\n`,
+ * };
+ * for (const [what, text] of Object.entries(blocks)) {
+ *   await writeFile(`${dir}/a.md`, text);
+ *   await testscript({ paths: [`${dir}/a.md`], output: "" })
+ *     .catch((e) => console.log(what, e.code));
+ * }
+ * await rm(root, { recursive: true });
+ * ```
+ */
 export async function writeProgram(
   runner: Runner,
   job: Job,
