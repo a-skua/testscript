@@ -499,3 +499,51 @@ func TestHeadingSections(t *testing.T) {
 		}
 	}
 }
+
+func TestBadgeCounts(t *testing.T) {
+	ok := "/**\n * ```test\n * (1, 2): 3\n * (2, 2): 4\n * (3, 2): 5\n * ```\n */\nexport function add(a: number, b: number) { return a + b; }\n"
+	p := plan.Build([]plan.Input{{Path: "/w/math.ts", Text: src}, {Path: "/w/ok.ts", Text: ok}})
+	results := []Result{
+		{ID: "job1", Code: 1, Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"},{"line":1,"pass":false,"actual":"4"}]` + "\n"},
+		{ID: "job2", Code: 0},
+		{ID: "job3", Code: 0, Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"},{"line":1,"pass":true,"actual":"4"},{"line":2,"pass":true,"actual":"5"}]` + "\n"},
+	}
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		// A file and a declaration count their examples, the failed first.
+		"<h2>math.ts " + `<span class="badge fail">1 failed</span><span class="badge pass">1 passed</span></h2>`,
+		`<span class="badge kind">function</span> <span class="badge fail">1 failed</span><span class="badge pass">1 passed</span>`,
+		"<h2>ok.ts " + `<span class="badge pass">1 passed</span></h2>`,
+		// A test block counts its cases.
+		`<span class="lang">test</span> <span class="badge fail">1 failed</span><span class="badge pass">1 passed</span>`,
+		`<span class="lang">test</span> <span class="badge pass">3 passed</span>`,
+		// A snippet is one example.
+		`<span class="lang">ts</span> <span class="badge pass">passed</span>`,
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+}
+
+func TestBadgeCountsOfTypeError(t *testing.T) {
+	// Every case passed at run time, but type checking failed: no case to
+	// count as failed.
+	p := plan.Build([]plan.Input{{Path: "/w/ok.ts", Text: "/**\n * ```test\n * (1, 2): 3\n * ```\n */\nexport function add(a: number, b: number) { return a + b; }\n"}})
+	results := []Result{{ID: "job1", Code: 1, Stderr: "TS2322 [ERROR]: no\n", Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"}]` + "\n"}}
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{
+		"<h2>ok.ts " + `<span class="badge fail">1 failed</span></h2>`,
+		`<span class="lang">test</span> <span class="badge fail">failed</span>`,
+	} {
+		if !strings.Contains(out.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+}

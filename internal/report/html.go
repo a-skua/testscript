@@ -56,6 +56,94 @@ func (w *writer) badge(status string) {
 	w.raw(`<span class="badge `, status, `">`, statusLabel(status), `</span>`)
 }
 
+// counts are the examples of a part of the report, by their status.
+type counts struct{ passed, failed int }
+
+func (c *counts) add(bs []blockView) {
+	for _, b := range bs {
+		switch b.Status {
+		case pass:
+			c.passed++
+		case fail:
+			c.failed++
+		}
+	}
+}
+
+// counts counts the examples of the comment.
+func (d docView) counts() counts {
+	var c counts
+	c.add(d.Description)
+	for _, tags := range [][]tagView{d.Params, d.Returns, d.Examples, d.Other} {
+		for _, t := range tags {
+			c.add(t.Blocks)
+		}
+	}
+	return c
+}
+
+// counts counts the examples of the file, and the file itself as failed when
+// it could not be read or parsed, as the summary does.
+func (f fileView) counts() counts {
+	var c counts
+	if f.Error != "" {
+		c.failed++
+	}
+	if f.Doc != nil {
+		d := f.Doc.counts()
+		c.passed += d.passed
+		c.failed += d.failed
+	}
+	for _, s := range f.Symbols {
+		d := s.Doc.counts()
+		c.passed += d.passed
+		c.failed += d.failed
+	}
+	return c
+}
+
+// countBadge writes the badge of a status with how many examples have it.
+// Something that failed also shows how many passed, if any did.
+func (w *writer) countBadge(status string, c counts) {
+	switch status {
+	case pass:
+		w.raw(fmt.Sprintf(`<span class="badge pass">%d passed</span>`, c.passed))
+	case fail:
+		w.raw(fmt.Sprintf(`<span class="badge fail">%d failed</span>`, c.failed))
+		if c.passed > 0 {
+			w.raw(fmt.Sprintf(`<span class="badge pass">%d passed</span>`, c.passed))
+		}
+	default:
+		w.badge(status)
+	}
+}
+
+// blockBadge writes the badge of a code block. That of a test block counts
+// its cases; a case that could not be parsed has failed.
+func (w *writer) blockBadge(b blockView) {
+	if !b.IsTest || len(b.Cases)+len(b.CaseErrors) == 0 {
+		w.badge(b.Status)
+		return
+	}
+	c := counts{failed: len(b.CaseErrors)}
+	for _, x := range b.Cases {
+		if x.Status == pass {
+			c.passed++
+		} else {
+			c.failed++
+		}
+	}
+	switch {
+	case b.Status == pass:
+		w.countBadge(pass, c)
+	case b.Status == fail && c.failed > 0:
+		w.countBadge(fail, c)
+	default:
+		// Ignored, or failed with every case passing, as on a type error.
+		w.badge(b.Status)
+	}
+}
+
 // changed writes the badge of something the diff changed.
 func (w *writer) changed(changed bool) {
 	if changed {
@@ -317,7 +405,7 @@ func (w *writer) file(f fileView) {
 	w.raw(`<section class="file`, f.hasClass(), `" id="`, w.attr(f.Anchor), `">`, "\n<h2>")
 	w.text(f.Path)
 	w.raw(" ")
-	w.badge(f.Status)
+	w.countBadge(f.Status, f.counts())
 	w.changed(f.Changed)
 	w.raw("</h2>\n")
 	if f.Error != "" {
@@ -329,7 +417,7 @@ func (w *writer) file(f fileView) {
 		w.raw(`<div class="doc module`, itemClass(f.DocStatus, f.Doc.Changed), `"`)
 		if f.UsageAnchor != "" {
 			w.raw(` id="`, w.attr(f.UsageAnchor), `">`, "\n<h3>", usageTitle, " ")
-			w.badge(f.DocStatus)
+			w.countBadge(f.DocStatus, f.Doc.counts())
 			w.changed(f.Doc.Changed)
 			w.raw("</h3>\n")
 		} else {
@@ -351,7 +439,7 @@ func (w *writer) file(f fileView) {
 		}
 		w.text(s.Kind)
 		w.raw("</span> ")
-		w.badge(s.Status)
+		w.countBadge(s.Status, s.Doc.counts())
 		w.changed(s.Changed)
 		w.raw(fmt.Sprintf(`<span class="line">line %d</span></h3>`, s.Line), "\n")
 		w.raw(`<pre class="signature"><code>`)
@@ -433,7 +521,7 @@ func (w *writer) block(b blockView) {
 	w.raw(`<div class="code `, b.Status, changedClass(b.Changed), `">`, "\n", `<div class="head"><span class="lang">`)
 	w.text(info)
 	w.raw("</span> ")
-	w.badge(b.Status)
+	w.blockBadge(b)
 	w.changed(b.Changed)
 	w.raw(fmt.Sprintf(`<span class="time">line %d`, b.Line))
 	if b.DurationMs > 0 {
