@@ -323,6 +323,14 @@
  * - The report shows the file as one document. In the results it is called
  *   `(document)`.
  *
+ * ## Checking a specification
+ *
+ * `test` blocks can check a design before there is any code: model it in a
+ * `pretest` block, try every order of its events, and write the result as the
+ * expected value. See
+ * [MODEL_CHECKING.md](https://github.com/a-skua/testscript/blob/main/docs/MODEL_CHECKING.md)
+ * for an example, and for what this cannot show.
+ *
  * ## Type checking
  *
  * - The runtime's type checker checks TypeScript examples: Deno's own
