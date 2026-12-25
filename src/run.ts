@@ -431,7 +431,6 @@ export const RESULT_MARKER = "\x00testscript:result:";
  * ```ts
  * import { mkdtemp, rm, writeFile } from "node:fs/promises";
  * import { tmpdir } from "node:os";
- * import process from "node:process";
  * import { testscript } from "../mod.ts";
  *
  * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
@@ -487,12 +486,15 @@ export const RESULT_MARKER = "\x00testscript:result:";
  *   output: "",
  *   runtime: "node",
  * })).summary);
- * // A tsc that is not one:
+ * // A tsc that is too old:
+ * await writeFile(`${dir}/tsc`, '#!/bin/sh\necho "Version 4.9.5"\n', {
+ *   mode: 0o755,
+ * });
  * await testscript({
  *   paths: [`${dir}/block.md`],
  *   output: "",
  *   runtime: "node",
- *   tsc: process.execPath,
+ *   tsc: `${dir}/tsc`,
  * }).catch((e) => console.log(e.message));
  * await rm(dir, { recursive: true });
  * ```

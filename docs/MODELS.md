@@ -102,13 +102,13 @@ const execRules = {
 今の設計は、返したことを覚えておき、2 回目からは何もしない。
 
 ```test
-check(exec({ remember: true }), execRules): { states: 10 }
+check(exec({ remember: true }), execRules): { states: 12 }
 ```
 
-覚えておかないと、制限時間で止めたプロセスの `close` と打ち切りの両方で返す。
+覚えておかないと、起動できなかったときに `error` と `close` の両方で返す。
 
 ```test
-check(exec({ remember: false }), execRules): { broken: "結果は1回だけ返す", steps: ["起動する", "制限時間になる", "close", "打ち切る"] }
+check(exec({ remember: false }), execRules): { broken: "結果は1回だけ返す", steps: ["error", "close"] }
 ```
 
 ```ts pretest
@@ -137,7 +137,10 @@ function exec(design: { remember: boolean }): Model<Exec> {
         steps["起動する"] = { ...s, started: true };
         steps["error"] = settle({ ...s, started: false });
       }
-      if (s.started && !s.closed) steps["close"] = settle({ ...s, closed: true });
+      // 起動できなかったときも、error の後に close が届く。
+      if (s.started !== undefined && !s.closed) {
+        steps["close"] = settle({ ...s, closed: true });
+      }
       if (s.started !== false && !s.timedOut && !s.closed) {
         // 制限時間の後は、止めたプロセスの close を待つ。
         steps["制限時間になる"] = { ...s, timedOut: true };
@@ -151,8 +154,9 @@ function exec(design: { remember: boolean }): Model<Exec> {
 }
 ```
 
-- `error` は、起動できなかったときにだけ届くとしている。起動した後の `error`
-  （シグナルを送れなかったなど）は、`close` の前に届けば同じことになる。
+- `error` は、起動できなかったときにだけ届くとしている。その後にも `close`
+  は届く。起動した後の `error`（シグナルを送れなかったなど）は、`close`
+  の前に届けば同じことになる。
 - 制限時間のタイマーは、`close` か `error` で止める。モデルでは、`close`
   の後に「制限時間になる」が起きない。
 

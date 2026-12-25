@@ -188,10 +188,13 @@ async function request(url: string, ms: number): Promise<number | string> {
  * import { startServer } from "./server.ts";
  *
  * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
+ * const listen = `import { createServer } from "node:http";
+ * createServer((req, res) => res.end()).listen(4502, "127.0.0.1");`;
+ * await writeFile(`${dir}/server.mjs`, listen);
+ * // Node.js does not keep a SIGTERM ignored by the shell: listen to it.
  * await writeFile(
- *   `${dir}/server.mjs`,
- *   `import { createServer } from "node:http";
- *   createServer((req, res) => res.end()).listen(4502, "127.0.0.1");`,
+ *   `${dir}/ignores.mjs`,
+ *   `process.on("SIGTERM", () => {});\n${listen}`,
  * );
  * const run = "Deno" in globalThis ? "run -A" : "";
  * const command = `"${process.execPath}" ${run} server.mjs`;
@@ -199,7 +202,7 @@ async function request(url: string, ms: number): Promise<number | string> {
  * const responds = () => fetch(url).then((r) => r.status, () => "no");
  *
  * // A server that ignores SIGTERM is killed 5 seconds later.
- * const ignores = `trap "" TERM; exec ${command}`;
+ * const ignores = `"${process.execPath}" ${run} ignores.mjs`;
  * let server = await startServer({ command: ignores, url }, dir);
  * const start = performance.now();
  * await server.stop();
