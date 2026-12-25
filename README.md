@@ -15,6 +15,8 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
   [docs/CONFIGURATION.md](docs/CONFIGURATION.md)
 - `test` ブロックの構文: [docs/TEST_BLOCK.md](docs/TEST_BLOCK.md)
   （テストを兼ねた仕様書）
+- 仕様のモデルを総当たりで調べる例:
+  [docs/MODEL_CHECKING.md](docs/MODEL_CHECKING.md)
 - 公開手順: [docs/PUBLISH.md](docs/PUBLISH.md)
 
 ```sh
