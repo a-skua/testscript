@@ -1,29 +1,74 @@
 name: Publish
-run-name: Publish ${{ github.ref_name }}
 
+# Every push to main starts this, but only a version without a tag goes past
+# the first job. The tag is created and published in the same run, because a
+# tag created with GITHUB_TOKEN does not start another workflow.
 on:
   push:
-    tags:
-      - "*"
+    branches:
+      - main
 
 permissions: {}
 
+# One at a time, so that two merges in a row never release the same version
+# twice. The later one waits, and then finds the tag.
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
 jobs:
+  version:
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+    outputs:
+      untagged: ${{ steps.version.outputs.untagged }} # empty if it has a tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+      - id: version
+        run: |
+          version="$(deno task version)"
+          tag="$(git ls-remote origin "refs/tags/$version")"
+          if [ -n "$tag" ]; then
+            echo "$version already has a tag: $tag"
+          else
+            echo "$version has no tag yet"
+            echo "untagged=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The jobs below are skipped along with this one.
   check:
+    needs: version
+    if: ${{ needs.version.outputs.untagged != '' }}
     permissions:
       contents: read
     uses: ./.github/workflows/check.yaml
 
+  # Fails if the tag was created in the meantime: it never moves a tag.
+  tag:
+    needs: [version, check]
+    runs-on: ubuntu-slim
+    permissions:
+      contents: write
+    steps:
+      - run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.untagged }}
+
   # Builds again rather than sharing a job with the checks, so that only the
   # build and `deno publish` run with the token that can publish.
   publish:
-    needs: check
+    needs: [version, tag]
     runs-on: ubuntu-slim
     permissions:
       contents: read
       id-token: write # authenticates with JSR
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.version.outputs.untagged }} # for check:version
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -34,11 +79,12 @@ jobs:
       - run: deno publish
 
   release:
-    needs: publish
+    needs: [version, publish]
     runs-on: ubuntu-slim
     permissions:
       contents: write
     steps:
-      - run: gh release create "$GITHUB_REF_NAME" --generate-notes --repo "$GITHUB_REPOSITORY"
+      - run: gh release create "$VERSION" --generate-notes --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.untagged }}

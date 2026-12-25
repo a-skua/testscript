@@ -4,17 +4,21 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
 
 ## 決めごと
 
-- **タグを push したら公開**。`main` へのマージだけでは公開されない。
-- タグ名は `deno.json` の `version` と同じ（`0.1.0`。`v` は付けない）。違うと CI が止まる。
+- **`version` を上げて `main` にマージしたら公開**。`version` のタグがなければ、CI がタグを打って公開する。タグがあれば何もしない。
+- タグは手で打たない。手で push しても公開されず、そのバージョンは公開済みとして扱われる。
+- タグ名は `deno.json` の `version` と同じ（`0.1.0`。`v` は付けない）。
 - 公開は GitHub Actions だけで行い、手元から `deno publish` しない（ビルド環境を揃え、provenance を付けるため）。
-- タグは `main` のコミットに打つ（CI では検査していない）。
 - `lib/` は生成物なのでコミットしない。CI が公開のたびにビルドする。
 
-タグを push すると `.github/workflows/publish.yaml` が順に実行する:
+`main` に push すると `.github/workflows/publish.yaml` が順に実行する:
 
-1. **check**: `deno task check`（PR と `main` への push でも同じものが動く）
-2. **publish**: タグと `version` の一致を確認 → `deno task build` → `deno publish`
-3. **release**: GitHub Release を作成
+1. **version**: `deno task version` のタグがあるか調べる。あればここで終わり
+2. **check**: `deno task check`（PR と `main` への push でも同じものが動く）
+3. **tag**: 調べたコミットにタグを打つ。同じ名前のタグがあれば失敗し、動かすことはない
+4. **publish**: タグと `version` の一致を確認 → `deno task build` → `deno publish`
+5. **release**: GitHub Release を作成
+
+タグから公開までを 1 つの workflow で行うのは、`GITHUB_TOKEN` で打ったタグでは[別の workflow が起動しない](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/trigger-a-workflow)ため。公開者として JSR に伝わるのは、マージした人になる。
 
 ### バージョンの上げ方
 
@@ -28,7 +32,7 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
 
 ## 毎回の手順
 
-1. `deno.json` の `version` を上げる PR を作り、Check が通ったら `main` にマージする。
+1. `deno.json` の `version` を上げる PR を作る。
 2. マージ前に手元で確認する。
 
    ```sh
@@ -39,14 +43,7 @@ JSR に [`@askua/testscript`](https://jsr.io/@askua/testscript) として公開�
 
    - [ ] `mod.ts` / `cli.ts` の JSDoc（仕様）、README、ARCHITECTURE.md が変更に追従している
    - [ ] `deno task check:publish` で出る公開ファイル一覧に、余計なもの・足りないものがない
-3. タグを打って push する。**ここで公開される。**
-
-   ```sh
-   git switch main && git pull
-   git tag "$(deno task version)"
-   deno task check:version
-   git push origin "$(deno task version)"
-   ```
+3. Check が通ったら `main` にマージする。**ここで公開される。**
 
 4. 公開されたものを、リポジトリの外の空のディレクトリで確認する。
 
@@ -78,7 +75,8 @@ dry-run は JSR のサーバー側の制限を検査しない。合計・1 フ�
 
 ### 失敗したとき
 
-- **JSR に公開される前に失敗**: 一時的なエラーなら Actions で再実行する。修正が必要なら、`main` で直してからタグを打ち直す（`git push origin :0.1.0 && git tag -d 0.1.0`）。
+- **タグを打つ前に失敗**: 一時的なエラーなら Actions で再実行する。修正が必要なら、`main` で直せば、そのマージで公開される。
+- **タグを打ってから JSR に公開される前に失敗**: 一時的なエラーなら、**Re-run failed jobs** で再実行する（Re-run all jobs では、タグがあるので何もせずに終わる）。修正が必要なら、タグを消してから（`git push origin :0.1.0`）、`main` に修正をマージする。
 - **公開後に問題が見つかった**: 同じバージョンは上書きできない。JSR の画面で yank し、修正した次のバージョンを出す。
 - **release だけ失敗**: そのジョブだけ再実行する。
 
@@ -90,7 +88,7 @@ dry-run は JSR のサーバー側の制限を検査しない。合計・1 フ�
 2. [ ] 下の「public にする前の確認」を済ませ、リポジトリを public にする。JSR は private リポジトリとは連携できない。
 3. [ ] <https://jsr.io/new> で `@askua` に `testscript` を作る。
 4. [ ] JSR のパッケージの Settings で `a-skua/testscript` を Link し、Description と Runtime Compat（Deno / Node.js）を設定する。
-5. [ ] 「毎回の手順」の 3. から進める（`version` は `0.1.0` のまま）。
+5. [ ] `main` の Publish を Actions で再実行する（`version` は `0.1.0` のまま）。
 
 ### public にする前の確認
 
@@ -114,5 +112,5 @@ public にする人が行うこと:
 public にした直後に行うこと:
 
 - [ ] Settings → Advanced Security で secret scanning と push protection、Private vulnerability reporting を有効にする
-- [ ] Settings → Rules で `main` を保護する（PR と `check` の成功を必須にする）。あわせてタグの作成を自分だけに制限する（タグ = 公開のため）
+- [ ] Settings → Rules で `main` を保護する（PR と `check` の成功を必須にする）。あわせてタグの更新と削除を自分だけに制限する（作成は CI が行うので制限しない）
 - [ ] Settings → Actions で、外部の人の PR からの workflow 実行に承認を必須にする
