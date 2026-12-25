@@ -127,6 +127,23 @@ func TestCaseErrorsCount(t *testing.T) {
 	if want := (Summary{Failed: 1, CasesFailed: 2}); out.Summary != want {
 		t.Errorf("summary = %+v, want %+v", out.Summary, want)
 	}
+	// The cases that could not be parsed are counted as failed.
+	if want := `<span class="lang">test</span> <span class="badge fail">2 failed</span><span class="time">`; !strings.Contains(out.Content, want) {
+		t.Errorf("HTML lacks %q", want)
+	}
+}
+
+func TestBadgeCountsOfCaseErrors(t *testing.T) {
+	// A case that could not be parsed, next to one that passed.
+	p := plan.Build([]plan.Input{{Path: "/w/f.ts", Text: "/**\n * ```test\n * (1, 2): 3\n * (3 4): 7\n * ```\n */\nexport function f(a: number, b: number) { return a + b; }\n"}})
+	results := []Result{{ID: "job1", Code: 0, Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"}]` + "\n"}}
+	out, err := Render(p, results, Meta{Root: "/w"}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `<span class="lang">test</span> <span class="badge fail">1 failed</span><span class="badge pass">1 passed</span>`; !strings.Contains(out.Content, want) {
+		t.Errorf("HTML lacks %q", want)
+	}
 }
 
 func TestLongCasesAreBrokenInHTMLOnly(t *testing.T) {
