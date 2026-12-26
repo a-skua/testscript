@@ -81,7 +81,10 @@ export interface Summary {
   ignored: number;
   /** Lines of `test` blocks that passed when they ran. */
   casesPassed: number;
-  /** Lines of `test` blocks that failed when they ran, or could not be parsed. */
+  /**
+   * Lines of `test` blocks that failed when they ran, could not be parsed, or
+   * have no result although their block ran, as when it crashed.
+   */
   casesFailed: number;
 }
 

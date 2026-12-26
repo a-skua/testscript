@@ -462,7 +462,7 @@
  *     "passed": 27, // tests: each ts or js block, and each line of a test block
  *     "failed": 8,
  *     "ignored": 1, // blocks
- *     "casesPassed": 22, // lines of test blocks, by their own result
+ *     "casesPassed": 22, // lines of test blocks whose block ran, by their own result
  *     "casesFailed": 5
  *   },
  *   "files": [{

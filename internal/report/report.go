@@ -49,8 +49,9 @@ type Summary struct {
 	Passed  int `json:"passed"`
 	Failed  int `json:"failed"`
 	Ignored int `json:"ignored"`
-	// Cases counts the lines of test blocks that ran or could not be
-	// parsed, by their own result.
+	// Cases counts the lines of test blocks whose block ran, by their own
+	// result, and those that could not be parsed. A line with no result, as
+	// when its block crashed, has failed.
 	CasesPassed int `json:"casesPassed"`
 	CasesFailed int `json:"casesFailed"`
 }
