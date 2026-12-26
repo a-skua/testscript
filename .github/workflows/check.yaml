@@ -29,5 +29,5 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - run: npm install --global typescript@7.0.2 # for the Node.js tests
+      - run: npm install --global typescript@7.1.2 # for the Node.js tests
       - run: deno task check

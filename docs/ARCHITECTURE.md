@@ -37,7 +37,7 @@
 Host (Deno / Node.js)                       Core (Go → Wasm)
 ──────────────────────                      ──────────────────────────
 cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で plan / render を公開
-  ファイル収集・読み込み ──plan(inputs)──▶   internal/extract    typescript-go のパーサで AST 解析
+  ファイル収集・読み込み ──plan(inputs)──▶   internal/extract    TypeScript 7 のパーサで AST 解析
                                              internal/jsdoc      JSDoc / Markdown → 説明 / タグ / コードブロック
   ジョブを実行 (src/run.ts) ◀──jobs──        internal/testblock  `[name](args): expected` のパース
                                              internal/plan       実行用プログラム生成・行番号マップ
@@ -67,13 +67,22 @@ cli.ts / mod.ts                             cmd/testscript-wasm  syscall/js で 
 
 ## 2. Core
 
-- TypeScript の解析には typescript-go（TS7）のパーサを使う。型チェックには使わない
-  （型チェックは Deno 同梱の TypeScript か、利用者の tsc）。
-- typescript-go は全パッケージが `internal/` 配下で、外部から import できない。
-  `tsshim/` に `github.com/microsoft/typescript-go/shim/testscript`
+- TypeScript の解析には TypeScript 7（Go 版の tsc）のパーサを使う。型チェックには
+  使わない（型チェックは Deno 同梱の TypeScript か、利用者の tsc）。
+- Go のコードは microsoft/TypeScript の `tsc/` にあるモジュール
+  `github.com/microsoft/TypeScript/tsc` で、リリースのタグ（`v7.1.2` など）の
+  コミットを擬似バージョンで指定する。タグがサブディレクトリのモジュールの形
+  （`tsc/v7.1.2`）ではないため。7.0 までの microsoft/typescript-go は閉じられた。
+- 全パッケージが `internal/` 配下で、外部から import できない。`tsshim/` に
+  `github.com/microsoft/TypeScript/tsc/shim/testscript`
   というモジュールパスの小さなモジュール（型エイリアスと関数変数のみ）を置き、
   `replace` で参照して Go の internal 制約を満たす。そのため Go
   モジュールとしての配布（`go install` など）は想定しない。
+- TypeScript 7.1 の JS の API（`typescript/sync` など。Go のプロセスと
+  MessagePack でやり取りするか、Wasm を読み込む）には移らない（2026-12-26 決定）。
+  利用者の `node_modules` に 7.1 があるとは限らず、ネイティブのバイナリは Deno
+  の権限や JSR の配布と合わない。プロトコルにはバージョンがなく、JS 側と Go
+  側が同じビルドである必要もある。今の Core は依存なしで動く。
 - ビルド: `GOOS=js GOARCH=wasm`、`-trimpath -buildvcs=false -ldflags='-s -w'`。
   gzip → base64 にして `lib/testscript_wasm.ts` に埋め込み、`import`
   で読む。ローカルでも JSR 経由でも、npm 互換レイヤーやバンドラ経由でも、ファイルの
@@ -187,7 +196,7 @@ Core が返すジョブ（`Job`）:
   Deno 自身に任せる。
 - Node.js: V8 の記録（`result` の各関数の範囲）のうち、ドキュメント対象の
   ファイルの分をプロセスごとに Core に渡す。Node.js は型を空白に置き換えて消す
-  ので、位置は元のファイルのもの（UTF-16 単位）。Core は typescript-go で文の
+  ので、位置は元のファイルのもの（UTF-16 単位）。Core は TypeScript 7 のパーサで文の
   開始位置を求め、それを含むいちばん内側の範囲の回数を、その文の回数にする。
   関数の宣言は本体の開始位置で数える（宣言そのものは呼ばれなくても実行される
   ため）。関数を代入するだけの変数宣言（`const f = () => …`）も同じ。式が本体の

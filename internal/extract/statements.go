@@ -1,7 +1,7 @@
 package extract
 
 import (
-	ts "github.com/microsoft/typescript-go/shim/testscript"
+	ts "github.com/microsoft/TypeScript/tsc/shim/testscript"
 )
 
 // Statement is a statement that runs, for line coverage.

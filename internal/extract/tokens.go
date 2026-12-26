@@ -3,7 +3,7 @@ package extract
 import (
 	"strings"
 
-	ts "github.com/microsoft/typescript-go/shim/testscript"
+	ts "github.com/microsoft/TypeScript/tsc/shim/testscript"
 )
 
 // Kinds of tokens, for syntax highlighting.

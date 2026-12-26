@@ -1,5 +1,5 @@
 // Package extract reads a JavaScript/TypeScript module with the TypeScript 7
-// parser (typescript-go) and returns its documented declarations, their
+// parser (the Go port of tsc) and returns its documented declarations, their
 // JSDoc comments, and the names the module exports.
 package extract
 
@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	ts "github.com/microsoft/typescript-go/shim/testscript"
+	ts "github.com/microsoft/TypeScript/tsc/shim/testscript"
 
 	"github.com/a-skua/testscript/internal/jsdoc"
 )
@@ -77,8 +77,8 @@ func parse(path, text string) (f *file, err error) {
 		}
 	}()
 	sf := ts.ParseSourceFile(ts.SourceFileParseOptions{
-		FileName: path,
-		Path:     ts.Path(path),
+		// The parser only reads the extension. It never resolves the path.
+		FileName: ts.RootedFilePath(path),
 	}, text, scriptKind(path))
 	f = &file{path: path, text: text, sf: sf, lines: []int{0}}
 	for i := 0; i < len(text); i++ {
