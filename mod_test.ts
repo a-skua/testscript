@@ -155,7 +155,7 @@ for (const runtime of runtimes) {
       const s = report.summary;
       assertEquals(
         [s.passed, s.failed, s.casesPassed, s.casesFailed],
-        [1, 10, 7, 6],
+        [6, 10, 7, 6],
       );
       assertEquals(
         report.failures.map((f) => [f.line, f.symbol]),
@@ -279,7 +279,7 @@ Deno.test("the JSON report has the results of every file", async () => {
     assertEquals(report.format, "json");
     const json = JSON.parse(await Deno.readTextFile(`${dir}/out.json`));
     assertEquals(json, JSON.parse(report.content));
-    assertEquals(json.version, 1);
+    assertEquals(json.version, 2);
     assertEquals(json.status, "fail");
     assertEquals(json.summary, report.summary);
     assertEquals(
@@ -644,7 +644,11 @@ for (const runtime of runtimes) {
     }, async (cwd) => {
       const report = await testscript({ ...options, cwd, paths: ["m.ts"] });
       const s = report.summary;
-      assertEquals([s.failed, s.casesPassed, s.casesFailed], [1, 4, 2]);
+      // Each line of the test block is a test.
+      assertEquals(
+        [s.passed, s.failed, s.casesPassed, s.casesFailed],
+        [4, 2, 4, 2],
+      );
       assertEquals(report.failures, [{
         file: "m.ts",
         line: 6,
@@ -689,7 +693,7 @@ for (const runtime of runtimes) {
       const s = report.summary;
       assertEquals(
         [s.passed, s.failed, s.casesPassed, s.casesFailed],
-        [1, 2, 1, 1],
+        [2, 2, 1, 1],
       );
       assertEquals(
         report.failures.map((f) => [f.file, f.line, f.symbol]),
@@ -772,7 +776,7 @@ for (const runtime of runtimes) {
       });
       assertEquals(report.failures, []);
       const s = report.summary;
-      assertEquals([s.passed, s.casesPassed], [2, 4]);
+      assertEquals([s.passed, s.casesPassed], [4, 4]);
       const { files } = JSON.parse(report.content);
       assertEquals(
         files[0].blocks.map((b: { lang: string }) => b.lang),

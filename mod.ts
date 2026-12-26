@@ -450,7 +450,7 @@
  *
  * ```jsonc
  * {
- *   "version": 1, // goes up only when the shape changes incompatibly
+ *   "version": 2, // goes up only when the shape changes incompatibly
  *   "meta": {
  *     "title": "…",
  *     "root": "/abs/path",
@@ -459,10 +459,10 @@
  *   },
  *   "status": "fail", // "pass", "fail", or "" when nothing ran
  *   "summary": {
- *     "passed": 10,
- *     "failed": 7,
- *     "ignored": 1,
- *     "casesPassed": 22,
+ *     "passed": 27, // tests: each ts or js block, and each line of a test block
+ *     "failed": 8,
+ *     "ignored": 1, // blocks
+ *     "casesPassed": 22, // lines of test blocks whose block ran, by their own result
  *     "casesFailed": 5
  *   },
  *   "files": [{
@@ -506,11 +506,18 @@
  * In the HTML report, a `@module` comment whose `test` blocks run is titled
  * "Module usage" and listed with the declarations.
  *
- * The labels of the files, the declarations and the module comments in the
- * HTML report count their examples, such as `3 passed`, or `1 failed` and
- * `2 passed`. That of a `test` block counts its cases, a case that could not
- * be parsed as failed; it shows only `failed` when every case passed but the
- * block failed, for example on a type error.
+ * The summary and the labels of the files, the declarations and the module
+ * comments in the HTML report count tests, such as `3 passed`, or `1 failed`
+ * and `2 passed`. A `ts` or `js` block is one test, and each line of a `test`
+ * block is one, so a `test` block of three lines that pass counts as
+ * `3 passed`; so does its own label.
+ *
+ * - A line of a `test` block that could not be parsed has failed.
+ * - Every line of a `test` block that could not run has failed: one whose
+ *   function cannot be found, or that ended before reporting its results.
+ * - A `test` block that failed although every line passed, for example on a
+ *   type error, is one failed test, and its label shows only `failed`.
+ * - An ignored block is one, whatever it holds.
  *
  * The index of the HTML report lists the declarations of each file and, under
  * each, the titles of its `@example` tags with the status of their examples,
@@ -842,7 +849,7 @@ export interface Options {
 
 /** What {@link testscript} returns. */
 export interface Report {
-  /** How many code blocks and test cases passed and failed. */
+  /** How many tests passed and failed. */
   summary: Summary;
   /** What failed, empty if everything passed. */
   failures: Failure[];

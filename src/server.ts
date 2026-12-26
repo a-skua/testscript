@@ -131,9 +131,18 @@ async function request(url: string, ms: number): Promise<number | string> {
  * @example A server that is running
  * ```ts
  * import { mkdtemp, rm, writeFile } from "node:fs/promises";
+ * import { createServer as createNetServer } from "node:net";
  * import { tmpdir } from "node:os";
  * import process from "node:process";
  * import { startServer } from "./server.ts";
+ *
+ * // A free port, so that other runs of this example do not get in the way.
+ * const port = await new Promise<number>((resolve) => {
+ *   const probe = createNetServer().listen(0, "127.0.0.1", () => {
+ *     const { port } = probe.address() as { port: number };
+ *     probe.close(() => resolve(port));
+ *   });
+ * });
  *
  * // Responds with 503 at /busy, exits at /exit, and with 200 elsewhere.
  * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
@@ -143,11 +152,11 @@ async function request(url: string, ms: number): Promise<number | string> {
  *   createServer((req, res) => {
  *     if (req.url === "/exit") process.exit(0);
  *     res.writeHead(req.url === "/busy" ? 503 : 200).end();
- *   }).listen(4501, "127.0.0.1");`,
+ *   }).listen(${port}, "127.0.0.1");`,
  * );
  * const run = "Deno" in globalThis ? "run -A" : "";
  * const command = `"${process.execPath}" ${run} server.mjs`;
- * const url = "http://127.0.0.1:4501/";
+ * const url = `http://127.0.0.1:${port}/`;
  * const responds = () => fetch(url).then((r) => r.status, () => "no");
  * const fail = (e: Error) => console.log(e.message.split("\n")[0]);
  *
@@ -183,13 +192,21 @@ async function request(url: string, ms: number): Promise<number | string> {
  * ```ts
  * import { spawnSync } from "node:child_process";
  * import { mkdtemp, rm, writeFile } from "node:fs/promises";
+ * import { createServer as createNetServer } from "node:net";
  * import { tmpdir } from "node:os";
  * import process from "node:process";
  * import { startServer } from "./server.ts";
  *
+ * // A free port, so that other runs of this example do not get in the way.
+ * const port = await new Promise<number>((resolve) => {
+ *   const probe = createNetServer().listen(0, "127.0.0.1", () => {
+ *     const { port } = probe.address() as { port: number };
+ *     probe.close(() => resolve(port));
+ *   });
+ * });
  * const dir = await mkdtemp(`${tmpdir()}/testscript-`);
  * const listen = `import { createServer } from "node:http";
- * createServer((req, res) => res.end()).listen(4502, "127.0.0.1");`;
+ * createServer((req, res) => res.end()).listen(${port}, "127.0.0.1");`;
  * await writeFile(`${dir}/server.mjs`, listen);
  * // Node.js does not keep a SIGTERM ignored by the shell: listen to it.
  * await writeFile(
@@ -198,7 +215,7 @@ async function request(url: string, ms: number): Promise<number | string> {
  * );
  * const run = "Deno" in globalThis ? "run -A" : "";
  * const command = `"${process.execPath}" ${run} server.mjs`;
- * const url = "http://127.0.0.1:4502/";
+ * const url = `http://127.0.0.1:${port}/`;
  * const responds = () => fetch(url).then((r) => r.status, () => "no");
  *
  * // A server that ignores SIGTERM is killed 5 seconds later.

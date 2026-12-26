@@ -9,7 +9,7 @@ import (
 
 // JSONVersion is the version of the JSON report's shape. It changes only
 // when a field is removed or changes meaning.
-const JSONVersion = 1
+const JSONVersion = 2
 
 // jsonReport is the JSON report: the outcome of every runnable code block,
 // without the rendered documentation.

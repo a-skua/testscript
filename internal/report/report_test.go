@@ -22,7 +22,8 @@ func TestRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Summary{Passed: 1, Failed: 1, CasesPassed: 1, CasesFailed: 1}
+	// The summary counts tests: each case of the test block, and the snippet.
+	want := Summary{Passed: 2, Failed: 1, CasesPassed: 1, CasesFailed: 1}
 	if out.Summary != want {
 		t.Errorf("summary = %+v, want %+v", out.Summary, want)
 	}
@@ -125,7 +126,7 @@ func TestCaseErrorsCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (Summary{Failed: 1, CasesFailed: 2}); out.Summary != want {
+	if want := (Summary{Failed: 2, CasesFailed: 2}); out.Summary != want {
 		t.Errorf("summary = %+v, want %+v", out.Summary, want)
 	}
 	// The cases that could not be parsed are counted as failed.
@@ -531,10 +532,11 @@ func TestBadgeCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, s := range []string{
-		// A file and a declaration count their examples, the failed first.
-		"<h2>math.ts " + `<span class="badge fail">1 failed</span><span class="badge pass">1 passed</span></h2>`,
-		`<span class="badge kind">function</span> <span class="badge fail">1 failed</span><span class="badge pass">1 passed</span>`,
-		"<h2>ok.ts " + `<span class="badge pass">1 passed</span></h2>`,
+		// A file and a declaration count their tests, the failed first: each
+		// case of a test block, and each snippet.
+		"<h2>math.ts " + `<span class="badge fail">1 failed</span><span class="badge pass">2 passed</span></h2>`,
+		`<span class="badge kind">function</span> <span class="badge fail">1 failed</span><span class="badge pass">2 passed</span>`,
+		"<h2>ok.ts " + `<span class="badge pass">3 passed</span></h2>`,
 		// A test block counts its cases.
 		`<span class="lang">test</span> <span class="badge fail">1 failed</span><span class="badge pass">1 passed</span>`,
 		`<span class="lang">test</span> <span class="badge pass">3 passed</span>`,
@@ -549,12 +551,15 @@ func TestBadgeCounts(t *testing.T) {
 
 func TestBadgeCountsOfTypeError(t *testing.T) {
 	// Every case passed at run time, but type checking failed: no case to
-	// count as failed.
-	p := plan.Build([]plan.Input{{Path: "/w/ok.ts", Text: "/**\n * ```test\n * (1, 2): 3\n * ```\n */\nexport function add(a: number, b: number) { return a + b; }\n"}})
-	results := []Result{{ID: "job1", Code: 1, Stderr: "TS2322 [ERROR]: no\n", Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"}]` + "\n"}}
+	// count as failed, and the block is one failed test.
+	p := plan.Build([]plan.Input{{Path: "/w/ok.ts", Text: "/**\n * ```test\n * (1, 2): 3\n * (2, 2): 4\n * ```\n */\nexport function add(a: number, b: number) { return a + b; }\n"}})
+	results := []Result{{ID: "job1", Code: 1, Stderr: "TS2322 [ERROR]: no\n", Stdout: plan.ResultMarker + `[{"line":0,"pass":true,"actual":"3"},{"line":1,"pass":true,"actual":"4"}]` + "\n"}}
 	out, err := Render(p, results, Meta{Root: "/w"}, Options{})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if want := (Summary{Failed: 1, CasesPassed: 2}); out.Summary != want {
+		t.Errorf("summary = %+v, want %+v", out.Summary, want)
 	}
 	for _, s := range []string{
 		"<h2>ok.ts " + `<span class="badge fail">1 failed</span></h2>`,
@@ -562,6 +567,32 @@ func TestBadgeCountsOfTypeError(t *testing.T) {
 	} {
 		if !strings.Contains(out.Content, s) {
 			t.Errorf("HTML lacks %q", s)
+		}
+	}
+}
+
+func TestCountsOfBlocksThatDidNotRun(t *testing.T) {
+	// Every case of a test block that could not run has failed.
+	cases := "/**\n * ```test\n * (1, 2): 3\n * (2, 2): 4\n * (3 4): 7\n * ```\n */\n"
+	for _, tt := range []struct {
+		name, text string
+		results    []Result
+	}{
+		// The comment is not on a function, so the block has no target.
+		{"no target", cases + "export const x = 1;\n", nil},
+		{"not run", cases + "export function add(a: number, b: number) { return a + b; }\n", nil},
+		{"crashed", cases + "export function add(a: number, b: number) { return a + b; }\n", []Result{{ID: "job1", Code: 1, Stderr: "error: boom\n"}}},
+	} {
+		p := plan.Build([]plan.Input{{Path: "/w/m.ts", Text: tt.text}})
+		out, err := Render(p, tt.results, Meta{Root: "/w"}, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Summary.Failed != 3 || out.Summary.Passed != 0 {
+			t.Errorf("%s: summary = %+v, want 3 failed", tt.name, out.Summary)
+		}
+		if want := "<h2>m.ts " + `<span class="badge fail">3 failed</span></h2>`; !strings.Contains(out.Content, want) {
+			t.Errorf("%s: HTML lacks %q", tt.name, want)
 		}
 	}
 }
