@@ -1,18 +1,18 @@
-// Package tsshim re-exports the parts of typescript-go (TypeScript 7, the Go
-// port of tsc) that testscript needs.
+// Package tsshim re-exports the parts of TypeScript 7 (the Go port of tsc,
+// in the tsc/ module of microsoft/TypeScript) that testscript needs.
 //
-// typescript-go keeps everything under internal/, which Go only lets code
-// inside github.com/microsoft/typescript-go/... import. This tiny module is
+// TypeScript keeps everything under internal/, which Go only lets code
+// inside github.com/microsoft/TypeScript/tsc/... import. This tiny module is
 // declared under that import path (and wired in with a replace directive) for
 // exactly that reason. It holds no logic of its own: only aliases.
 package tsshim
 
 import (
-	"github.com/microsoft/typescript-go/internal/ast"
-	"github.com/microsoft/typescript-go/internal/core"
-	"github.com/microsoft/typescript-go/internal/parser"
-	"github.com/microsoft/typescript-go/internal/scanner"
-	"github.com/microsoft/typescript-go/internal/tspath"
+	"github.com/microsoft/TypeScript/tsc/internal/ast"
+	"github.com/microsoft/TypeScript/tsc/internal/core"
+	"github.com/microsoft/TypeScript/tsc/internal/parser"
+	"github.com/microsoft/TypeScript/tsc/internal/scanner"
+	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 )
 
 type (
@@ -24,7 +24,7 @@ type (
 	ExternalModuleIndicatorOptions = ast.ExternalModuleIndicatorOptions
 	CommentRange                   = ast.CommentRange
 	ScriptKind                     = core.ScriptKind
-	Path                           = tspath.Path
+	RootedFilePath                 = tspath.RootedFilePath
 )
 
 var (

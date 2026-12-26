@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	ts "github.com/microsoft/typescript-go/shim/testscript"
+	ts "github.com/microsoft/TypeScript/tsc/shim/testscript"
 )
 
 // FormatExpression breaks an expression that is longer than width into lines,

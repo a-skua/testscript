@@ -33,7 +33,7 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      - run: npm install --global typescript@7.0.2
+      - run: npm install --global typescript@7.1.2
       - run: deno task build
       # check:self, with the changes of the pull request and the coverage of
       # the examples marked. Arguments

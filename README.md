@@ -115,5 +115,5 @@ PR では `Report` ワークフローが `check:self` を（PR
 
 [MIT](LICENSE)
 
-同梱の Wasm に含まれるソフトウェア（Go、typescript-go、goldmark など）の
+同梱の Wasm に含まれるソフトウェア（Go、TypeScript、goldmark など）の
 ライセンスは、配布パッケージの `lib/THIRD_PARTY_NOTICES.txt` にあります。
