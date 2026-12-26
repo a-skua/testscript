@@ -25,7 +25,43 @@ export interface Coverage {
   dispose(): Promise<void>;
 }
 
-/** Starts measuring the coverage of the examples that `runtime` runs. */
+/**
+ * Starts measuring the coverage of the examples that `runtime` runs.
+ *
+ * @example What it reads besides the records of the examples
+ * ```ts
+ * import { writeFile } from "node:fs/promises";
+ * import process from "node:process";
+ * import { pathToFileURL } from "node:url";
+ * import { startCoverage } from "./coverage.ts";
+ *
+ * // Nothing ran: Deno has nothing to count.
+ * const deno = await startCoverage("deno", process.cwd());
+ * console.log(await deno.collect([]));
+ * // What `deno coverage` cannot read is an error.
+ * await writeFile(`${deno.env.DENO_COVERAGE_DIR}/broken.json`, "{");
+ * await deno.collect([]).catch((e) => console.log(e.message.split("\n")[0]));
+ * await deno.dispose();
+ *
+ * // Node.js: other files and modules that are not files are left out. A
+ * // documented file that is gone is found by its path alone.
+ * const node = await startCoverage("node", process.cwd());
+ * const dir = node.env.NODE_V8_COVERAGE;
+ * const gone = "/no/such/file.ts";
+ * await writeFile(`${dir}/notes.txt`, "");
+ * await writeFile(
+ *   `${dir}/coverage-1.json`,
+ *   JSON.stringify({
+ *     result: [
+ *       { url: "node:fs", functions: [] },
+ *       { url: pathToFileURL(gone).href, functions: [] },
+ *     ],
+ *   }),
+ * );
+ * console.log(await node.collect([{ path: gone, text: "" }]));
+ * await node.dispose();
+ * ```
+ */
 export async function startCoverage(
   runtime: Runtime,
   cwd: string,

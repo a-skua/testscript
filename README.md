@@ -17,6 +17,7 @@ JSDoc に書いたコードブロックをテストとして実行し、**ドキ
   （テストを兼ねた仕様書）
 - 仕様のモデルを総当たりで調べる例:
   [docs/MODEL_CHECKING.md](docs/MODEL_CHECKING.md)
+- testscript 自身の設計のモデル: [docs/MODELS.md](docs/MODELS.md)
 - 公開手順: [docs/PUBLISH.md](docs/PUBLISH.md)
 
 ```sh
@@ -70,8 +71,9 @@ README などの Markdown ファイルも、`testscript src README.md`
 
 ## 開発
 
-必要なもの: Go 1.27+, Deno 2.x（Node.js 側のテストには Node.js 22.18+ と
-TypeScript 5.0+ の tsc）
+必要なもの: Go 1.27+, Deno 2.x, Node.js 22.18+, TypeScript 5.0+ の tsc
+（`check:self` には Node.js と PATH の tsc が要ります。`deno test` の Node.js
+向けテストは、なければスキップします）
 
 ```sh
 deno task build   # lib/ を生成（下の test / check は自動で先に実行する）
