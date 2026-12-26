@@ -64,17 +64,24 @@ export interface Meta {
   runtime: string;
 }
 
-/** Counts of outcomes. */
+/**
+ * Counts of outcomes. `passed` and `failed` count tests: a `ts` or `js` block
+ * is one test, and each line of a `test` block is one.
+ */
 export interface Summary {
-  /** Code blocks that passed. */
+  /** Tests that passed. */
   passed: number;
-  /** Code blocks that failed, and files that could not be documented. */
+  /**
+   * Tests that failed, and files that could not be documented. Every line of
+   * a `test` block that could not run has failed. A `test` block that failed
+   * although every line passed, as on a type error, is one failed test.
+   */
   failed: number;
   /** Code blocks marked `ignore`. */
   ignored: number;
-  /** Lines of `test` blocks that passed. */
+  /** Lines of `test` blocks that passed when they ran. */
   casesPassed: number;
-  /** Lines of `test` blocks that failed. */
+  /** Lines of `test` blocks that failed when they ran, or could not be parsed. */
   casesFailed: number;
 }
 

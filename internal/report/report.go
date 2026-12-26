@@ -43,12 +43,14 @@ type Meta struct {
 	Runtime     string `json:"runtime"`
 }
 
-// Summary counts outcomes.
+// Summary counts outcomes. Passed and Failed count tests: a ts or js block is
+// one test, and each line of a test block is one (see blockView.tally).
 type Summary struct {
 	Passed  int `json:"passed"`
 	Failed  int `json:"failed"`
 	Ignored int `json:"ignored"`
-	// Cases counts the lines of test blocks.
+	// Cases counts the lines of test blocks that ran or could not be
+	// parsed, by their own result.
 	CasesPassed int `json:"casesPassed"`
 	CasesFailed int `json:"casesFailed"`
 }
@@ -126,6 +128,11 @@ type blockView struct {
 	// the lines of Code it adds or changes.
 	Changed      bool
 	ChangedLines []bool
+	// tally counts the tests of the block, as its badge and the summary do.
+	tally counts
+	// blockFailure is set when a test block failed although every case
+	// passed, as on a type error. It is one failed test.
+	blockFailure bool
 }
 
 type tagView struct {
@@ -592,6 +599,8 @@ func (r *renderer) blocks(bs []plan.Block, ctx failCtx, status string) ([]blockV
 
 func (r *renderer) block(b plan.Block, ctx failCtx) blockView {
 	bv := r.blockView(b, ctx)
+	r.summary.Passed += bv.tally.passed
+	r.summary.Failed += bv.tally.failed
 	n := strings.Count(b.Text, "\n") + 1
 	if b.Kind == "code" {
 		// Lines removed right after the opening fence or before the closing
@@ -631,6 +640,7 @@ func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	}
 	markFail := func(msg string) {
 		bv.Status = fail
+		bv.tally = counts{failed: 1}
 		r.fails = append(r.fails, Failure{File: ctx.file, Line: b.SourceLine, Symbol: ctx.symbol, Message: msg})
 	}
 
@@ -640,23 +650,25 @@ func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 		r.summary.Ignored++
 		return bv
 	case b.Error != "":
-		r.summary.Failed++
 		markFail(b.Error)
+		// The cases of a test block that cannot run have all failed.
+		bv.tally.failed = max(1, len(b.Cases)+len(b.CaseErrors))
 		return bv
 	case b.Job == "":
 		if len(b.CaseErrors) > 0 {
-			r.summary.Failed++
 			r.summary.CasesFailed += len(b.CaseErrors)
 			markFail(b.CaseErrors[0].Error())
+			// Each line that could not be parsed is a failed test.
+			bv.tally.failed = len(b.CaseErrors)
 		}
 		return bv
 	}
 
 	res, ok := r.results[b.Job]
 	if !ok {
-		r.summary.Failed++
 		bv.Error = "not run"
 		markFail("not run")
+		bv.tally.failed = max(1, len(b.Cases)+len(b.CaseErrors))
 		return bv
 	}
 	bv.Stdout, bv.Stderr, bv.DurationMs = res.Stdout, res.Stderr, res.DurationMs
@@ -664,9 +676,8 @@ func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	if !bv.IsTest {
 		if res.Code == 0 {
 			bv.Status = pass
-			r.summary.Passed++
+			bv.tally = counts{passed: 1}
 		} else {
-			r.summary.Failed++
 			markFail(firstLine(res.Stderr, "exited with code %d", res.Code))
 		}
 		return bv
@@ -678,7 +689,7 @@ func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 	for _, cr := range results {
 		byLine[cr.Line] = cr
 	}
-	failed := len(b.CaseErrors)
+	cases := counts{failed: len(b.CaseErrors)}
 	for _, c := range b.Cases {
 		name := c.Name
 		if name == "" {
@@ -700,28 +711,31 @@ func (r *renderer) blockView(b plan.Block, ctx failCtx) blockView {
 		}
 		if cv.Status == pass {
 			r.summary.CasesPassed++
+			cases.passed++
 		} else {
 			r.summary.CasesFailed++
-			failed++
+			cases.failed++
 		}
 		bv.Cases = append(bv.Cases, cv)
 	}
 	r.summary.CasesFailed += len(b.CaseErrors)
 
+	// Each case is a test. A block that failed although every case passed,
+	// as on a type error, is one failed test: its cases did not pass.
 	switch {
 	case res.Code != 0 && len(results) == 0:
-		r.summary.Failed++
 		markFail(firstLine(res.Stderr, "exited with code %d", res.Code))
-	case failed > 0:
-		r.summary.Failed++
+		bv.tally = cases
+	case cases.failed > 0:
 		markFail(caseFailureMessage(bv.Cases, b.CaseErrors))
+		bv.tally = cases
 	case res.Code != 0:
 		// Every case passed at run time, but type checking failed.
-		r.summary.Failed++
 		markFail(firstLine(res.Stderr, "exited with code %d", res.Code))
+		bv.blockFailure = true
 	default:
 		bv.Status = pass
-		r.summary.Passed++
+		bv.tally = cases
 	}
 	return bv
 }

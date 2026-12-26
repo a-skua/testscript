@@ -385,9 +385,6 @@ async function main(argv: string[]): Promise<number> {
       console.log(`  ${red("✕")} ${loc} ${dim(f.symbol)}\n      ${f.message}`);
     }
   }
-  const cases = s.casesPassed + s.casesFailed > 0
-    ? `; test cases: ${s.casesPassed} passed, ${s.casesFailed} failed`
-    : "";
   const c = report.coverage;
   const coverage = !c
     ? ""
@@ -400,7 +397,7 @@ async function main(argv: string[]): Promise<number> {
   console.log(
     `\n${verdict} | ${s.passed} passed | ${s.failed} failed${
       s.ignored ? ` | ${s.ignored} ignored` : ""
-    }${cases}${coverage} | ${report.files.length} file(s)`,
+    }${coverage} | ${report.files.length} file(s)`,
   );
   if (report.outputPath) console.log(`report: ${report.outputPath}`);
   return s.failed > 0 ? 1 : 0;

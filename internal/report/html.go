@@ -57,21 +57,18 @@ func (w *writer) badge(status string) {
 	w.raw(`<span class="badge `, status, `">`, statusLabel(status), `</span>`)
 }
 
-// counts are the examples of a part of the report, by their status.
+// counts are the tests of a part of the report, by their status: a ts or js
+// block is one test, and each line of a test block is one.
 type counts struct{ passed, failed int }
 
 func (c *counts) add(bs []blockView) {
 	for _, b := range bs {
-		switch b.Status {
-		case pass:
-			c.passed++
-		case fail:
-			c.failed++
-		}
+		c.passed += b.tally.passed
+		c.failed += b.tally.failed
 	}
 }
 
-// counts counts the examples of the comment.
+// counts counts the tests of the comment.
 func (d docView) counts() counts {
 	var c counts
 	c.add(d.Description)
@@ -83,7 +80,7 @@ func (d docView) counts() counts {
 	return c
 }
 
-// counts counts the examples of the file, and the file itself as failed when
+// counts counts the tests of the file, and the file itself as failed when
 // it could not be read or parsed, as the summary does.
 func (f fileView) counts() counts {
 	var c counts
@@ -103,7 +100,7 @@ func (f fileView) counts() counts {
 	return c
 }
 
-// countBadge writes the badge of a status with how many examples have it.
+// countBadge writes the badge of a status with how many tests have it.
 // Something that failed also shows how many passed, if any did.
 func (w *writer) countBadge(status string, c counts) {
 	switch status {
@@ -120,29 +117,15 @@ func (w *writer) countBadge(status string, c counts) {
 }
 
 // blockBadge writes the badge of a code block. That of a test block counts
-// its cases; a case that could not be parsed has failed.
+// its cases, as the summary does.
 func (w *writer) blockBadge(b blockView) {
-	if !b.IsTest || len(b.Cases)+len(b.CaseErrors) == 0 {
+	if !b.IsTest || b.blockFailure || b.tally.passed+b.tally.failed == 0 {
+		// A snippet, an ignored block, or one that failed with every case
+		// passing, as on a type error.
 		w.badge(b.Status)
 		return
 	}
-	c := counts{failed: len(b.CaseErrors)}
-	for _, x := range b.Cases {
-		if x.Status == pass {
-			c.passed++
-		} else {
-			c.failed++
-		}
-	}
-	switch {
-	case b.Status == pass:
-		w.countBadge(pass, c)
-	case b.Status == fail && c.failed > 0:
-		w.countBadge(fail, c)
-	default:
-		// Ignored, or failed with every case passing, as on a type error.
-		w.badge(b.Status)
-	}
+	w.countBadge(b.Status, b.tally)
 }
 
 // coverageBadge writes the share of the lines that ran. Its title says
@@ -198,7 +181,7 @@ var filters = []struct{ class, label string }{
 }
 
 // shown reports whether the filter of a class has something to show. The
-// summary counts blocks, not items: a declaration with an ignored block and a
+// summary counts tests, not items: a declaration with an ignored block and a
 // passing one has passed, so it does not tell.
 func (p pageView) shown(class string) bool {
 	for _, f := range p.Files {
@@ -308,9 +291,6 @@ func writePage(p pageView) string {
 	w.raw(fmt.Sprintf(`<span class="badge pass">%d passed</span><span class="badge fail">%d failed</span>`, p.Summary.Passed, p.Summary.Failed))
 	if p.Summary.Ignored > 0 {
 		w.raw(fmt.Sprintf(`<span class="badge ignored">%d ignored</span>`, p.Summary.Ignored))
-	}
-	if p.Summary.CasesPassed+p.Summary.CasesFailed > 0 {
-		w.raw(fmt.Sprintf(`<span class="badge kind">test cases: %d passed, %d failed</span>`, p.Summary.CasesPassed, p.Summary.CasesFailed))
 	}
 	if p.Diff {
 		w.raw(fmt.Sprintf(`<span class="badge changed">%d changed</span>`, p.Changed))
