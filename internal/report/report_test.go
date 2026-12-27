@@ -59,6 +59,33 @@ func TestRenderDiffOfModuleTag(t *testing.T) {
 	}
 }
 
+// The version of testscript stays in the report when the title is one's own
+// (#54).
+func TestRenderVersionWithTitle(t *testing.T) {
+	p := plan.Build([]plan.Input{{Path: "/w/math.ts", Text: src}})
+	meta := Meta{Title: "My docs", TestscriptVersion: "1.2.3", Root: "/w"}
+	html, err := Render(p, nil, meta, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range []string{"<title>My docs</title>", "testscript 1.2.3"} {
+		if !strings.Contains(html.Content, s) {
+			t.Errorf("HTML lacks %q", s)
+		}
+	}
+	js, err := Render(p, nil, meta, Options{Format: FormatJSON})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got jsonReport
+	if err := json.Unmarshal([]byte(js.Content), &got); err != nil {
+		t.Fatalf("invalid JSON: %v\n%s", err, js.Content)
+	}
+	if got.Meta != meta {
+		t.Errorf("meta = %+v, want %+v", got.Meta, meta)
+	}
+}
+
 func TestFirstLine(t *testing.T) {
 	for _, tt := range []struct{ name, stderr, want string }{
 		{"deno", "Check file:///w/x.ts\nerror: Uncaught Error: boom\n    at x.ts:1:7\n", "error: Uncaught Error: boom"},

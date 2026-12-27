@@ -453,6 +453,7 @@
  *   "version": 2, // goes up only when the shape changes incompatibly
  *   "meta": {
  *     "title": "…",
+ *     "testscriptVersion": "0.5.0", // the testscript that made the report
  *     "root": "/abs/path",
  *     "generatedAt": "2026-12-11T00:00:00.000Z",
  *     "runtime": "Deno 2.8.2 · TypeScript 6.0.3"
@@ -633,7 +634,7 @@
  * | **The report**                      |                  |                                |
  * | {@linkcode Options.output}          | `--output`       | `test.html` or `test.json`     |
  * | {@linkcode Options.format}          | `--format`       | By the extension of the output |
- * | {@linkcode Options.title}           | `--title`        | The directory and the version  |
+ * | {@linkcode Options.title}           | `--title`        | The name of the directory      |
  * | {@linkcode Options.diff}            | `--diff`         | None                           |
  * | {@linkcode Options.coverage}        | `--coverage`     | `false`                        |
  * | {@linkcode Options.onResult}        |                  | None                           |
@@ -819,8 +820,9 @@ export interface Options {
   server?: ServerOptions;
   /**
    * Title of the report. Defaults to the name of the directory
-   * {@linkcode Options.cwd} and the version of testscript, such as
-   * `my-project — testscript 1.2.3`.
+   * {@linkcode Options.cwd}, such as `my-project`. The report shows the
+   * version of testscript apart from the title, so it stays with a title of
+   * one's own.
    */
   title?: string;
   /**
@@ -1064,8 +1066,8 @@ export async function testscript(options: Options = {}): Promise<Report> {
   }
 
   const out = core.render(json, results, {
-    title: options.title ??
-      `${basename(cwd) || "testscript"} — testscript ${version}`,
+    title: options.title ?? (basename(cwd) || "testscript"),
+    testscriptVersion: version,
     root: cwd,
     generatedAt: new Date().toISOString(),
     runtime: runner.description,

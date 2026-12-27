@@ -12,6 +12,7 @@ import {
 import { parseArgs } from "./cli.ts";
 import { parseTypeErrors } from "./src/run.ts";
 import { resolvePath, type Runtime, testscript } from "./mod.ts";
+import { version as testscriptVersion } from "./lib/version.ts";
 
 /** Whether `cmd --version` runs, and its output. */
 async function version(cmd: string): Promise<string | undefined> {
@@ -266,6 +267,29 @@ for (const runtime of runtimes) {
     },
   });
 }
+
+Deno.test("the report keeps the version of testscript with a title of one's own", async () => {
+  const root = new URL(".", import.meta.url).pathname;
+  for (const format of ["json", "html"] as const) {
+    const report = await testscript({
+      paths: ["example/math.ts"],
+      cwd: root,
+      output: "",
+      format,
+      title: "My docs",
+    });
+    if (format === "json") {
+      const { meta } = JSON.parse(report.content);
+      assertEquals([meta.title, meta.testscriptVersion], [
+        "My docs",
+        testscriptVersion,
+      ]);
+    } else {
+      assertStringIncludes(report.content, "<title>My docs</title>");
+      assertStringIncludes(report.content, `testscript ${testscriptVersion}`);
+    }
+  }
+});
 
 Deno.test("the JSON report has the results of every file", async () => {
   const dir = await Deno.makeTempDir();
