@@ -304,6 +304,9 @@ func writePage(p pageView) string {
 	}
 	w.raw(`<div class="meta">`)
 	w.text(fmt.Sprintf("%d file(s)", len(p.Files)))
+	if p.Meta.TestscriptVersion != "" {
+		w.text(" · testscript " + p.Meta.TestscriptVersion)
+	}
 	if p.Meta.Runtime != "" {
 		w.text(" · " + p.Meta.Runtime)
 	}

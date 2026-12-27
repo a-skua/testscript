@@ -37,10 +37,13 @@ type Result struct {
 
 // Meta describes the run.
 type Meta struct {
-	Title       string `json:"title"`
-	Root        string `json:"root"`
-	GeneratedAt string `json:"generatedAt"`
-	Runtime     string `json:"runtime"`
+	Title string `json:"title"`
+	// TestscriptVersion is the version of testscript that made the report,
+	// kept apart from Title so that a title of one's own does not hide it.
+	TestscriptVersion string `json:"testscriptVersion"`
+	Root              string `json:"root"`
+	GeneratedAt       string `json:"generatedAt"`
+	Runtime           string `json:"runtime"`
 }
 
 // Summary counts outcomes. Passed and Failed count tests: a ts or js block is

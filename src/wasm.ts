@@ -59,6 +59,8 @@ export interface JobResult {
 /** Information about the run shown in the report. */
 export interface Meta {
   title: string;
+  /** The version of testscript that made the report. */
+  testscriptVersion: string;
   root: string;
   generatedAt: string;
   runtime: string;
@@ -209,7 +211,13 @@ let core: Promise<Core> | undefined;
  * import { loadCore, type Meta } from "./wasm.ts";
  *
  * const core = await loadCore();
- * const meta: Meta = { title: "", root: "/", generatedAt: "", runtime: "" };
+ * const meta: Meta = {
+ *   title: "",
+ *   testscriptVersion: "",
+ *   root: "/",
+ *   generatedAt: "",
+ *   runtime: "",
+ * };
  * for (const call of [
  *   () => core.plan([{ path: 1 } as never]),
  *   () => core.render("{", [], meta, { format: "json" }),
