@@ -407,6 +407,67 @@ for (const runtime of runtimes) {
   });
 }
 
+for (const runtime of runtimes) {
+  Deno.test(`the CLI fails under --min-coverage (${runtime})`, async () => {
+    const code = [
+      "/**",
+      " * ```test",
+      " * (4): 2",
+      " * ```",
+      " */",
+      "export function half(n: number): number {",
+      "  return n / 2;",
+      "}",
+      "",
+      "/** Never called. */",
+      "export function twice(n: number): number {",
+      "  return n * 2;",
+      "}",
+      "",
+    ].join("\n");
+    await withFiles({ "half.ts": code }, async (cwd) => {
+      const root = new URL(".", import.meta.url).pathname;
+      const cli = runtime === "deno"
+        ? ["deno", "run", "-A", `${root}cli.ts`]
+        : ["node", "--disable-warning=ExperimentalWarning", `${root}cli.ts`];
+      const run = async (min: string) => {
+        const out = await new Deno.Command(cli[0], {
+          args: [
+            ...cli.slice(1),
+            "-q",
+            "--no-check",
+            "--min-coverage",
+            min,
+            "-o",
+            "out.json",
+            "half.ts",
+          ],
+          cwd,
+        }).output();
+        const stdout = new TextDecoder().decode(out.stdout);
+        const json = JSON.parse(await Deno.readTextFile(`${cwd}/out.json`));
+        return { code: out.code, stdout, coverage: json.coverage };
+      };
+      const short = await run("100");
+      assertEquals(short.code, 1, short.stdout);
+      assertStringIncludes(
+        short.stdout,
+        "coverage is under --min-coverage 100%",
+      );
+      assertStringIncludes(short.stdout, "FAILED | 1 passed | 0 failed");
+      const { lines, covered } = short.coverage;
+      assert(0 < covered && covered < lines, `${covered} of ${lines} lines`);
+      // Exactly the share that ran is enough, a little more is not.
+      const share = covered * 100 / lines;
+      const enough = await run(String(share));
+      assertEquals(enough.code, 0, enough.stdout);
+      assertStringIncludes(enough.stdout, "ok | 1 passed | 0 failed");
+      assertNotMatch(enough.stdout, /under --min-coverage/);
+      assertEquals((await run(String(share + 0.01))).code, 1);
+    });
+  });
+}
+
 /** Runs `fn` in a temporary directory with the given files. */
 async function withFiles(
   files: Record<string, string>,

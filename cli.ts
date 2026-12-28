@@ -31,6 +31,7 @@
  * | `--title <text>`       | Title of the report                                                            |
  * | `--diff <file>`        | Mark what a unified diff changes in the report; `-` reads it from stdin        |
  * | `--coverage`           | Show the share of the lines of the documented files that the examples ran      |
+ * | `--min-coverage <%>`   | Fail when the examples ran less than this percentage of the lines              |
  * | `-q, --quiet`          | Print only failures and the summary                                            |
  * | `-h, --help`           | Show the help                                                                  |
  *
@@ -46,9 +47,19 @@
  * git diff origin/main | deno run -A jsr:@askua/testscript/cli --diff - src
  * ```
  *
- * The exit code is 0 when nothing failed, 1 when an example failed or a path
- * could not be read, and 2 when the arguments are wrong or there is no usable
- * `tsc`.
+ * With `--min-coverage`, the run fails when the share of the lines that the
+ * examples ran is under the given percentage, for example in CI:
+ *
+ * ```sh
+ * deno run -A jsr:@askua/testscript/cli --min-coverage 80 src
+ * ```
+ *
+ * The share is compared as it is, not rounded down as it is printed, and the
+ * run fails too when no documented file ran at all.
+ *
+ * The exit code is 0 when nothing failed, 1 when an example failed, a path
+ * could not be read or the coverage is under `--min-coverage`, and 2 when the
+ * arguments are wrong or there is no usable `tsc`.
  *
  * @example What it prints, and the exit code
  * ```ts
@@ -76,6 +87,9 @@
  * cli(["-q", "--coverage", "-o", "", "src/files.ts"]);
  * // A Markdown file has no lines of its own to count:
  * cli(["-q", "--coverage", "-o", "", "example/math.md"]);
+ * // Enough coverage, and too little:
+ * cli(["-q", "--min-coverage", "50", "-o", "", "src/files.ts"]);
+ * cli(["-q", "--min-coverage", "100", "-o", "", "src/coverage.ts"]);
  * // The diff from stdin:
  * cli(["-q", "--diff", "-", "-o", "", "src/files.ts"], "--- a/x\n+++ b/x\n");
  *
@@ -101,6 +115,7 @@ import { readFile } from "node:fs/promises";
 import process from "node:process";
 import { pathToFileURL } from "node:url";
 import {
+  type CoverageStats,
   type Format,
   relative,
   resolvePath,
@@ -131,6 +146,9 @@ Options:
                         changes; - reads it from stdin
       --coverage        show which lines of the documented files the
                         examples ran
+      --min-coverage <%>
+                        fail when the examples ran less than this
+                        percentage of the lines (implies --coverage)
   -q, --quiet           print only failures and the summary
   -h, --help            show this help
 
@@ -138,6 +156,7 @@ Examples:
   testscript src lib/util.ts       # one report for every file given
   testscript -o test.json src      # the results as JSON
   testscript src -- --allow-read   # examples may read files (deno)
+  testscript --min-coverage 80 src # fail under 80% of the lines
   git diff main | testscript --diff - src   # mark the changes since main
 `;
 
@@ -150,6 +169,7 @@ interface Args {
   title?: string;
   diff?: string;
   coverage?: boolean;
+  minCoverage?: number;
   quiet: boolean;
   runtime?: Runtime;
   check: boolean;
@@ -176,6 +196,17 @@ interface Args {
  * @example `--coverage` takes no value
  * ```test
  * (["--coverage", "src"]): { paths: ["src"], coverage: true, quiet: false, check: true, runtimeFlags: [], help: false }
+ * ```
+ *
+ * @example `--min-coverage` takes a percentage and turns on `--coverage`
+ * ```test
+ * (["--min-coverage", "80", "src"]): { paths: ["src"], coverage: true, minCoverage: 80, quiet: false, check: true, runtimeFlags: [], help: false }
+ * (["--min-coverage", "99.5"]): { paths: [], coverage: true, minCoverage: 99.5, quiet: false, check: true, runtimeFlags: [], help: false }
+ * (["--min-coverage", "100"]): { paths: [], coverage: true, minCoverage: 100, quiet: false, check: true, runtimeFlags: [], help: false }
+ * (["--min-coverage"]): throws
+ * (["--min-coverage", "0"]): throws
+ * (["--min-coverage", "101"]): throws
+ * (["--min-coverage", "80%"]): throws
  * ```
  *
  * @example `--diff -` reads the diff from stdin
@@ -284,6 +315,13 @@ export function parseArgs(argv: string[]): Args {
       case "--coverage":
         args.coverage = true;
         break;
+      case "--min-coverage":
+        args.minCoverage = number();
+        if (args.minCoverage > 100) {
+          throw new Error(`${a} needs a percentage up to 100`);
+        }
+        args.coverage = true;
+        break;
       case "-q":
       case "--quiet":
         args.quiet = true;
@@ -386,6 +424,15 @@ async function main(argv: string[]): Promise<number> {
     }
   }
   const c = report.coverage;
+  const short = args.minCoverage !== undefined &&
+    !(c && enoughCoverage(c, args.minCoverage));
+  if (short) {
+    console.log(
+      `\n${red("✕")} ${
+        bold("coverage")
+      } is under --min-coverage ${args.minCoverage}%`,
+    );
+  }
   const coverage = !c
     ? ""
     : c.lines === 0
@@ -393,14 +440,35 @@ async function main(argv: string[]): Promise<number> {
     : ` | coverage: ${
       Math.floor(c.covered * 100 / c.lines)
     }% of lines (${c.covered}/${c.lines})`;
-  const verdict = s.failed > 0 ? red(bold("FAILED")) : green(bold("ok"));
+  const failed = s.failed > 0 || short;
+  const verdict = failed ? red(bold("FAILED")) : green(bold("ok"));
   console.log(
     `\n${verdict} | ${s.passed} passed | ${s.failed} failed${
       s.ignored ? ` | ${s.ignored} ignored` : ""
     }${coverage} | ${report.files.length} file(s)`,
   );
   if (report.outputPath) console.log(`report: ${report.outputPath}`);
-  return s.failed > 0 ? 1 : 0;
+  return failed ? 1 : 0;
+}
+
+/**
+ * Whether the examples ran at least `min` percent of the lines. The share is
+ * not rounded, and with no line to count it is not enough.
+ *
+ * ```test
+ * ({ lines: 10, covered: 8 }, 80): true
+ * ({ lines: 10, covered: 7 }, 80): false
+ * ({ lines: 1000, covered: 799 }, 80): false
+ * ({ lines: 10000, covered: 7 }, 0.07): true
+ * ({ lines: 3, covered: 2 }, 66.6): true
+ * ({ lines: 3, covered: 3 }, 100): true
+ * ({ lines: 0, covered: 0 }, 1): false
+ * ```
+ */
+export function enoughCoverage(c: CoverageStats, min: number): boolean {
+  // covered * 100 is exact, and the division rounds as parsing `min` does:
+  // 7 of 10000 lines is 0.07%, even though 0.07 * 10000 is not 700.
+  return c.lines > 0 && c.covered * 100 / c.lines >= min;
 }
 
 /** Whether this module is the program's entry point, under Deno or Node.js. */
