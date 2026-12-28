@@ -596,6 +596,9 @@
  *   lines after code that it transforms, such as an `enum`, may be wrong.
  * - The two runtimes count the lines a little differently: Deno also counts,
  *   for example, the lines that close blocks.
+ * - On the command line, `--min-coverage <percent>` fails the run when the
+ *   examples ran less than that share of the lines of all the files. A
+ *   script compares {@linkcode Report.coverage} itself.
  *
  * ## Use as a library
  *

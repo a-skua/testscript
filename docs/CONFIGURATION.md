@@ -94,6 +94,21 @@ deno run -A jsr:@askua/testscript/cli --coverage src
   には `notRun`）が付く。
 - Deno と Node.js では数える行が少し違う。Deno はブロックを閉じる行なども数える。
 
+CI でカバレッジが下がったら失敗させるには、`--min-coverage` に下限のパーセントを
+渡す。`--coverage` も付いたことになる。
+
+```sh
+deno run -A jsr:@askua/testscript/cli --min-coverage 80 src
+```
+
+- 全体の実行された行の割合が下限より小さいと、終了コードが 1 になる。例が失敗した
+  ときと同じ。
+- 割合は、表示のように切り捨てずに比べる。1000 行中 795 行なら表示は `79%` だが、
+  `--min-coverage 79.5` で通る。
+- どのファイルも実行されなかった（`coverage: no file ran`）ときも失敗にする。
+- ファイルごとの下限はない。コマンドラインだけのオプションで、`testscript()` を
+  呼ぶスクリプトでは `coverage`（`lines`・`covered`）を見て判定する。
+
 行ごとに見たいときや、CI のツールに渡したいときは、Deno なら `deno coverage`
 を直接使える。`DENO_COVERAGE_DIR` を設定すると、testscript が起動する
 `deno run` がそれぞれカバレッジを書く。
